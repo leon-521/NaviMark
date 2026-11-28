@@ -1,0 +1,16 @@
+node_modules
+.pnpm-store
+.git
+.turbo
+.output
+.wxt
+dist
+coverage
+data
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+design-system
+docs

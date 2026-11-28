@@ -1,0 +1,697 @@
+import crypto from 'node:crypto';
+import {
+  API_ERROR_CODES,
+  AiProviderConfigInputSchema,
+  AppearanceConfigSchema,
+  HomelabNetworkConfigSchema,
+  HomelabTelemetryConfigSchema,
+  PublicSiteConfigSchema,
+  SyncPushInputSchema,
+  isSyncCircuitBreakerTripped,
+  normalizeUrl,
+} from '@navimark/shared';
+import { and, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { db } from '../db/index.js';
+import { bookmarks, groups, syncCursors, systemSettings, tags } from '../db/schema.js';
+import { reloadHealthCheckSchedule } from '../jobs/scheduler.js';
+import { type AppVariables, requireOwnerMiddleware } from '../middleware/auth.js';
+import { classifyBookmarkWithAi } from '../services/ai-engine.service.js';
+import { decryptSecret, encryptSecret, maskSecret } from '../services/crypto.service.js';
+import { removeBookmarkFts, upsertBookmarkFts } from '../services/fts.service.js';
+import { probeBookmarkHealth } from '../services/health-checker.service.js';
+import {
+  fetchHomelabTelemetry,
+  readTelemetryConfig,
+} from '../services/homelab-telemetry.service.js';
+import { fetchFaviconForUrl, fetchUrlMetadata } from '../services/metadata-fetcher.service.js';
+import { loadTagMapForBookmarks } from './bookmarks.routes.js';
+import {
+  fetchBingDailyWallpaper,
+  fetchCityWeather,
+  readAppearanceConfig,
+  readHomelabConfig,
+  saveUploadedImageAsset,
+} from './widgets.routes.js';
+
+export const opsRoutes = new Hono<{ Variables: AppVariables }>();
+opsRoutes.use('*', requireOwnerMiddleware);
+
+// 1. URL 元数据与本地 Favicon 抓取
+opsRoutes.post('/metadata/fetch', async (c) => {
+  const { url } = z.object({ url: z.string().url() }).parse(await c.req.json());
+  const metadata = await fetchUrlMetadata(url);
+  return c.json({ ok: true, data: metadata });
+});
+
+// 1.5 管理后台一键批量补全网站图标（支持仅补全缺失项、指定 ID 列表或强制刷新）
+opsRoutes.post('/favicons/backfill', async (c) => {
+  const rawBody = await c.req.json().catch(() => ({}));
+  const input = z
+    .object({
+      bookmarkIds: z.array(z.string().min(1)).max(500).optional(),
+      force: z.boolean().default(false),
+      limit: z.number().int().min(1).max(300).default(150),
+    })
+    .parse(rawBody);
+
+  const allActive = db
+    .select({
+      id: bookmarks.id,
+      urlWan: bookmarks.urlWan,
+      urlLan: bookmarks.urlLan,
+      iconType: bookmarks.iconType,
+      iconValue: bookmarks.iconValue,
+    })
+    .from(bookmarks)
+    .where(
+      input.bookmarkIds && input.bookmarkIds.length > 0
+        ? and(inArray(bookmarks.id, input.bookmarkIds), isNull(bookmarks.deletedAt))
+        : isNull(bookmarks.deletedAt),
+    )
+    .all();
+
+  const needsBackfill = (bm: (typeof allActive)[number]) => {
+    if (input.force) return true;
+    if (bm.iconType === 'upload') return false;
+    if (bm.iconType === 'fetched' && bm.iconValue && bm.iconValue.startsWith('/assets/favicons/')) {
+      return false;
+    }
+    return true;
+  };
+
+  const candidates = allActive.filter(needsBackfill).slice(0, input.limit);
+  const skipped = allActive.length - candidates.length;
+
+  let updated = 0;
+  let failed = 0;
+  const hostCache = new Map<string, Promise<string | null>>();
+
+  const getCachedIcon = (targetUrl: string): Promise<string | null> => {
+    let cacheKey = targetUrl;
+    try {
+      cacheKey = new URL(targetUrl).origin;
+    } catch {
+      cacheKey = targetUrl;
+    }
+    const existing = hostCache.get(cacheKey);
+    if (existing) return existing;
+    const job = fetchFaviconForUrl(targetUrl);
+    hostCache.set(cacheKey, job);
+    return job;
+  };
+
+  const concurrency = 6;
+  let cursor = 0;
+
+  const worker = async () => {
+    while (cursor < candidates.length) {
+      const idx = cursor;
+      cursor += 1;
+      const bm = candidates[idx];
+      if (!bm) continue;
+
+      const targetUrl = bm.urlWan || bm.urlLan;
+      if (!targetUrl) {
+        failed += 1;
+        continue;
+      }
+
+      const localIconUrl = await getCachedIcon(targetUrl);
+      if (localIconUrl) {
+        db.update(bookmarks)
+          .set({
+            iconType: 'fetched',
+            iconValue: localIconUrl,
+            updatedAt: new Date().toISOString(),
+          })
+          .where(eq(bookmarks.id, bm.id))
+          .run();
+        updated += 1;
+      } else {
+        failed += 1;
+      }
+    }
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, candidates.length) }, () => worker()),
+  );
+
+  return c.json({
+    ok: true,
+    data: {
+      totalCandidates: candidates.length,
+      processed: candidates.length,
+      updated,
+      skipped,
+      failed,
+    },
+  });
+});
+
+// 2. Homelab 健康状态查询与即时拨测
+opsRoutes.get('/health/status', (c) => {
+  const monitored = db
+    .select({
+      id: bookmarks.id,
+      title: bookmarks.title,
+      healthStatus: bookmarks.healthStatus,
+      healthLatencyMs: bookmarks.healthLatencyMs,
+      healthCheckedAt: bookmarks.healthCheckedAt,
+    })
+    .from(bookmarks)
+    .where(and(eq(bookmarks.healthCheckEnabled, true), isNull(bookmarks.deletedAt)))
+    .all();
+
+  return c.json({ ok: true, data: monitored });
+});
+
+opsRoutes.post('/health/check/:id', async (c) => {
+  const id = c.req.param('id');
+  const bm = db.select().from(bookmarks).where(eq(bookmarks.id, id)).get();
+  if (!bm) {
+    return c.json(
+      { ok: false, error: { code: API_ERROR_CODES.NOT_FOUND, message: '书签不存在' } },
+      404,
+    );
+  }
+
+  const targetUrl = bm.urlLan || bm.urlWan;
+  if (!targetUrl) {
+    return c.json(
+      {
+        ok: false,
+        error: { code: API_ERROR_CODES.VALIDATION_ERROR, message: '书签无有效探测地址' },
+      },
+      400,
+    );
+  }
+
+  const result = await probeBookmarkHealth({
+    targetUrl,
+    checkType: bm.healthCheckType,
+    ignoreSsl: bm.healthIgnoreSsl,
+  });
+
+  const checkedAt = new Date().toISOString();
+  db.update(bookmarks)
+    .set({
+      healthStatus: result.status,
+      healthLatencyMs: result.latencyMs,
+      healthCheckedAt: checkedAt,
+    })
+    .where(eq(bookmarks.id, id))
+    .run();
+
+  return c.json({ ok: true, data: { id, ...result, checkedAt } });
+});
+
+// 3. PWA 与浏览器扩展增量同步游标接口 (TECH_STACK 4.4 & 5)
+opsRoutes.get('/sync/pull', (c) => {
+  const since = c.req.query('since') ?? '1970-01-01T00:00:00.000Z';
+  const cursor = new Date().toISOString();
+
+  const updatedGroups = db
+    .select()
+    .from(groups)
+    .where(and(gt(groups.updatedAt, since), isNull(groups.deletedAt)))
+    .all()
+    .map((g) => ({
+      ...g,
+      hasSharePassword: Boolean(g.sharePasswordHash),
+    }));
+
+  const updatedBookmarksRaw = db
+    .select()
+    .from(bookmarks)
+    .where(and(gt(bookmarks.updatedAt, since), isNull(bookmarks.deletedAt)))
+    .all();
+
+  const tagMap = loadTagMapForBookmarks(updatedBookmarksRaw.map((b) => b.id));
+  const updatedBookmarks = updatedBookmarksRaw.map((b) => ({
+    ...b,
+    tags: tagMap.get(b.id) ?? [],
+  }));
+
+  const deletedBookmarks = db
+    .select({ id: bookmarks.id })
+    .from(bookmarks)
+    .where(and(gt(bookmarks.updatedAt, since), isNotNull(bookmarks.deletedAt)))
+    .all();
+
+  const deletedGroups = db
+    .select({ id: groups.id })
+    .from(groups)
+    .where(and(gt(groups.updatedAt, since), isNotNull(groups.deletedAt)))
+    .all();
+
+  return c.json({
+    ok: true,
+    data: {
+      cursor,
+      groups: updatedGroups,
+      bookmarks: updatedBookmarks,
+      deletedBookmarkIds: deletedBookmarks.map((r) => r.id),
+      deletedGroupIds: deletedGroups.map((r) => r.id),
+    },
+  });
+});
+
+// 双向增量推送（Last-Write-Wins 元数据合并 + 软删除 + 防误删熔断保护：TECH_STACK 4.4）
+opsRoutes.post('/sync/push', async (c) => {
+  const input = SyncPushInputSchema.parse(await c.req.json());
+  const activeCount = db
+    .select({ id: bookmarks.id })
+    .from(bookmarks)
+    .where(isNull(bookmarks.deletedAt))
+    .all().length;
+
+  if (!input.forceDeletes && isSyncCircuitBreakerTripped(input.deleteIds.length, activeCount)) {
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: API_ERROR_CODES.SYNC_CIRCUIT_OPEN,
+          message: `检测到单次待删除 ${input.deleteIds.length} 条书签（占全库 ${Math.round((input.deleteIds.length / Math.max(1, activeCount)) * 100)}%），同步已自动熔断暂停以防误删`,
+          details: { pendingDeletes: input.deleteIds.length, totalBookmarks: activeCount },
+        },
+      },
+      409,
+    );
+  }
+
+  const now = new Date().toISOString();
+  const appliedIds: Array<{ localIndex: number; serverId: string }> = [];
+
+  for (let i = 0; i < input.upserts.length; i += 1) {
+    const item = input.upserts[i]!;
+    const canonical = normalizeUrl(item.urlWan ?? item.urlLan ?? '');
+
+    const existing = item.id
+      ? db.select().from(bookmarks).where(eq(bookmarks.id, item.id)).get()
+      : canonical
+        ? db
+            .select()
+            .from(bookmarks)
+            .where(and(eq(bookmarks.normalizedUrl, canonical), isNull(bookmarks.deletedAt)))
+            .get()
+        : undefined;
+
+    if (existing) {
+      // Last-Write-Wins：仅当客户端修改时间较新时覆盖
+      if (item.updatedAt >= existing.updatedAt) {
+        db.update(bookmarks)
+          .set({
+            title: item.title,
+            urlWan: item.urlWan,
+            urlLan: item.urlLan,
+            normalizedUrl: canonical || existing.normalizedUrl,
+            description: item.description ?? existing.description,
+            notes: item.notes ?? existing.notes,
+            groupId: item.groupId,
+            deletedAt: null,
+            updatedAt: item.updatedAt,
+          })
+          .where(eq(bookmarks.id, existing.id))
+          .run();
+        upsertBookmarkFts(existing.id);
+      }
+      appliedIds.push({ localIndex: i, serverId: existing.id });
+    } else {
+      const id = `bm_${crypto.randomUUID()}`;
+      db.insert(bookmarks)
+        .values({
+          id,
+          groupId: item.groupId,
+          title: item.title,
+          urlWan: item.urlWan,
+          urlLan: item.urlLan,
+          normalizedUrl: canonical || null,
+          description: item.description ?? null,
+          notes: item.notes ?? null,
+          iconType: 'letter',
+          iconValue: item.title.slice(0, 1).toUpperCase(),
+          visibility: item.visibility,
+          createdAt: now,
+          updatedAt: item.updatedAt,
+        })
+        .run();
+      upsertBookmarkFts(id);
+      appliedIds.push({ localIndex: i, serverId: id });
+    }
+  }
+
+  // 所有同步触发的删除均走软删除（30 天回收站）
+  if (input.deleteIds.length > 0) {
+    db.update(bookmarks)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(inArray(bookmarks.id, input.deleteIds))
+      .run();
+    for (const delId of input.deleteIds) {
+      removeBookmarkFts(delId);
+    }
+  }
+
+  db.insert(syncCursors)
+    .values({
+      clientId: input.clientId,
+      clientType: input.clientType,
+      lastSyncAt: now,
+      metaJson: JSON.stringify({ upserts: appliedIds.length, deletes: input.deleteIds.length }),
+    })
+    .onConflictDoUpdate({
+      target: syncCursors.clientId,
+      set: {
+        lastSyncAt: now,
+        metaJson: JSON.stringify({ upserts: appliedIds.length, deletes: input.deleteIds.length }),
+      },
+    })
+    .run();
+
+  return c.json({
+    ok: true,
+    data: {
+      cursor: now,
+      appliedIds,
+      softDeletedCount: input.deleteIds.length,
+    },
+  });
+});
+
+// 4. BYOK AI 自动分类推荐与配置脱敏管理
+opsRoutes.post('/ai/classify', async (c) => {
+  const aiSetting = db
+    .select()
+    .from(systemSettings)
+    .where(eq(systemSettings.key, 'ai_provider'))
+    .get();
+
+  if (!aiSetting) {
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: API_ERROR_CODES.AI_NOT_CONFIGURED,
+          message: '尚未在管理台配置 BYOK AI 模型密钥',
+        },
+      },
+      400,
+    );
+  }
+
+  const parsed = JSON.parse(aiSetting.valueJson) as {
+    baseUrl: string;
+    encryptedApiKey: string;
+    chatModel: string;
+  };
+  const apiKey = decryptSecret(parsed.encryptedApiKey);
+
+  const input = z
+    .object({
+      url: z.string().url(),
+      title: z.string().min(1),
+      description: z.string().nullable().optional(),
+    })
+    .parse(await c.req.json());
+
+  const existingGroups = db
+    .select({ name: groups.name })
+    .from(groups)
+    .where(isNull(groups.deletedAt))
+    .all()
+    .map((g) => g.name);
+  const existingTags = db
+    .select({ name: tags.name })
+    .from(tags)
+    .all()
+    .map((t) => t.name);
+
+  const suggestion = await classifyBookmarkWithAi(
+    {
+      baseUrl: parsed.baseUrl,
+      apiKey,
+      chatModel: parsed.chatModel,
+      autoClassifyMode: 'suggest',
+    },
+    {
+      ...input,
+      existingGroups,
+      existingTags,
+    },
+  );
+
+  return c.json({ ok: true, data: suggestion });
+});
+
+// 5. 系统设置读写（含 AI Key AES-256-GCM 加密落盘与脱敏回显）
+opsRoutes.get('/settings', (c) => {
+  const siteRow = db
+    .select()
+    .from(systemSettings)
+    .where(eq(systemSettings.key, 'site_config'))
+    .get();
+  const aiRow = db.select().from(systemSettings).where(eq(systemSettings.key, 'ai_provider')).get();
+
+  let aiPublicView: {
+    baseUrl: string;
+    chatModel: string;
+    embeddingModel: string;
+    autoClassifyMode: string;
+    maskedApiKey: string;
+  } | null = null;
+  if (aiRow) {
+    const raw = JSON.parse(aiRow.valueJson) as {
+      baseUrl: string;
+      encryptedApiKey: string;
+      chatModel: string;
+      embeddingModel?: string;
+      autoClassifyMode?: string;
+    };
+    const decrypted = decryptSecret(raw.encryptedApiKey);
+    aiPublicView = {
+      baseUrl: raw.baseUrl,
+      chatModel: raw.chatModel,
+      embeddingModel: raw.embeddingModel ?? '',
+      autoClassifyMode: raw.autoClassifyMode ?? 'suggest',
+      maskedApiKey: maskSecret(decrypted),
+    };
+  }
+
+  const telemetryCfg = readTelemetryConfig();
+  return c.json({
+    ok: true,
+    data: {
+      site: siteRow ? JSON.parse(siteRow.valueJson) : PublicSiteConfigSchema.parse({}),
+      appearance: readAppearanceConfig(),
+      homelab: readHomelabConfig(),
+      telemetry: {
+        enabled: telemetryCfg.enabled,
+        provider: telemetryCfg.provider,
+        endpointUrl: telemetryCfg.endpointUrl,
+        hasToken: Boolean(telemetryCfg.apiToken),
+      },
+      aiProvider: aiPublicView,
+    },
+  });
+});
+
+opsRoutes.put('/settings/telemetry', async (c) => {
+  const input = HomelabTelemetryConfigSchema.parse(await c.req.json());
+  const prev = readTelemetryConfig();
+  const tokenToSave = input.apiToken !== undefined ? input.apiToken : prev.apiToken;
+  const now = new Date().toISOString();
+
+  db.insert(systemSettings)
+    .values({
+      key: 'telemetry_config',
+      valueJson: JSON.stringify({
+        enabled: input.enabled,
+        provider: input.provider,
+        endpointUrl: input.endpointUrl,
+        encryptedApiToken: tokenToSave ? encryptSecret(tokenToSave) : null,
+      }),
+      isEncrypted: Boolean(tokenToSave),
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: systemSettings.key,
+      set: {
+        valueJson: JSON.stringify({
+          enabled: input.enabled,
+          provider: input.provider,
+          endpointUrl: input.endpointUrl,
+          encryptedApiToken: tokenToSave ? encryptSecret(tokenToSave) : null,
+        }),
+        isEncrypted: Boolean(tokenToSave),
+        updatedAt: now,
+      },
+    })
+    .run();
+
+  return c.json({ ok: true, data: { saved: true } });
+});
+
+opsRoutes.get('/homelab/telemetry', async (c) => {
+  const snapshot = await fetchHomelabTelemetry();
+  return c.json({ ok: true, data: snapshot });
+});
+
+opsRoutes.put('/settings/appearance', async (c) => {
+  const config = AppearanceConfigSchema.parse(await c.req.json());
+  const now = new Date().toISOString();
+  db.insert(systemSettings)
+    .values({
+      key: 'appearance_config',
+      valueJson: JSON.stringify(config),
+      isEncrypted: false,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: systemSettings.key,
+      set: { valueJson: JSON.stringify(config), updatedAt: now },
+    })
+    .run();
+  return c.json({ ok: true, data: config });
+});
+
+opsRoutes.put('/settings/homelab', async (c) => {
+  const config = HomelabNetworkConfigSchema.parse(await c.req.json());
+  const now = new Date().toISOString();
+  db.insert(systemSettings)
+    .values({
+      key: 'homelab_config',
+      valueJson: JSON.stringify(config),
+      isEncrypted: false,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: systemSettings.key,
+      set: { valueJson: JSON.stringify(config), updatedAt: now },
+    })
+    .run();
+
+  reloadHealthCheckSchedule(config.healthCheckIntervalMin);
+  return c.json({ ok: true, data: config });
+});
+
+opsRoutes.get('/weather', async (c) => {
+  const city = c.req.query('city') || readAppearanceConfig().weatherCity || 'Shanghai';
+  const data = await fetchCityWeather(city);
+  return c.json({ ok: true, data });
+});
+
+opsRoutes.get('/wallpaper/bing', async (c) => {
+  const data = await fetchBingDailyWallpaper();
+  return c.json({ ok: true, data });
+});
+
+opsRoutes.post('/upload/asset', async (c) => {
+  const kind = c.req.query('kind') === 'favicons' ? 'favicons' : 'wallpapers';
+  const form = await c.req.formData();
+  const file = form.get('file');
+  if (!(file instanceof File)) {
+    return c.json(
+      { ok: false, error: { code: API_ERROR_CODES.VALIDATION_ERROR, message: '请上传图片文件' } },
+      400,
+    );
+  }
+  const buffer = Buffer.from(await file.arrayBuffer());
+  if (buffer.length > 10 * 1024 * 1024) {
+    return c.json(
+      {
+        ok: false,
+        error: { code: API_ERROR_CODES.VALIDATION_ERROR, message: '上传图片不能超过 10MB' },
+      },
+      400,
+    );
+  }
+  const url = await saveUploadedImageAsset(buffer, kind);
+  return c.json({ ok: true, data: { url } }, 201);
+});
+
+opsRoutes.put('/settings/site', async (c) => {
+  const config = PublicSiteConfigSchema.parse(await c.req.json());
+  const now = new Date().toISOString();
+  db.insert(systemSettings)
+    .values({
+      key: 'site_config',
+      valueJson: JSON.stringify(config),
+      isEncrypted: false,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: systemSettings.key,
+      set: { valueJson: JSON.stringify(config), updatedAt: now },
+    })
+    .run();
+
+  return c.json({ ok: true, data: config });
+});
+
+opsRoutes.put('/settings/ai', async (c) => {
+  const body = AiProviderConfigInputSchema.parse(await c.req.json());
+  const prevRow = db
+    .select()
+    .from(systemSettings)
+    .where(eq(systemSettings.key, 'ai_provider'))
+    .get();
+
+  let encryptedApiKey = '';
+  let plainKeyForMask = '';
+  if (body.apiKey && body.apiKey.length > 0) {
+    encryptedApiKey = encryptSecret(body.apiKey);
+    plainKeyForMask = body.apiKey;
+  } else if (prevRow) {
+    const prev = JSON.parse(prevRow.valueJson) as { encryptedApiKey: string };
+    encryptedApiKey = prev.encryptedApiKey;
+    plainKeyForMask = decryptSecret(prev.encryptedApiKey);
+  } else {
+    return c.json(
+      {
+        ok: false,
+        error: { code: API_ERROR_CODES.VALIDATION_ERROR, message: '首次配置请填写 API Key' },
+      },
+      400,
+    );
+  }
+
+  const now = new Date().toISOString();
+  const payload = JSON.stringify({
+    baseUrl: body.baseUrl,
+    encryptedApiKey,
+    chatModel: body.chatModel,
+    embeddingModel: body.embeddingModel ?? '',
+    autoClassifyMode: body.autoClassifyMode,
+  });
+
+  db.insert(systemSettings)
+    .values({
+      key: 'ai_provider',
+      valueJson: payload,
+      isEncrypted: true,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: systemSettings.key,
+      set: { valueJson: payload, isEncrypted: true, updatedAt: now },
+    })
+    .run();
+
+  return c.json({
+    ok: true,
+    data: {
+      baseUrl: body.baseUrl,
+      chatModel: body.chatModel,
+      embeddingModel: body.embeddingModel ?? '',
+      autoClassifyMode: body.autoClassifyMode,
+      maskedApiKey: maskSecret(plainKeyForMask),
+    },
+  });
+});
+
+opsRoutes.delete('/settings/ai', (c) => {
+  db.delete(systemSettings).where(eq(systemSettings.key, 'ai_provider')).run();
+  return c.json({ ok: true, data: { cleared: true } });
+});

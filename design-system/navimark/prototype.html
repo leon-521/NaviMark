@@ -1,0 +1,2202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NaviMark — UI 设计图稿（Unslop 精密仪表台 × 物理索引卡）</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .font-mono-num {
+      font-family: "JetBrains Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ===== Theme 1: Graphite Dark (精密石墨仪表台) ===== */
+    .nm-canvas[data-nm-theme="dark"] {
+      --nm-sidebar: #0f0f10;
+      --nm-bg: #141415;
+      --nm-bg-image: none;
+      --nm-topbar: #141415;
+      --nm-surface: #19191b;
+      --nm-raised: #232325;
+      --nm-hover: #202022;
+      --nm-border: rgba(237, 237, 237, 0.08);
+      --nm-border-strong: rgba(237, 237, 237, 0.14);
+      --nm-text: #ededed;
+      --nm-text-2: #a1a1a6;
+      --nm-text-3: #85858b;
+      --nm-accent: #e06236;
+      --nm-accent-ink: #e87a52;
+      --nm-accent-soft: rgba(224, 98, 54, 0.12);
+      --nm-cta-bg: #ededed;
+      --nm-cta-text: #141415;
+      --nm-cta-hover: #ffffff;
+      --nm-positive: #4cc38a;
+      --nm-warning: #d99b26;
+      --nm-negative: #e5484d;
+      --nm-blur: 0px;
+      --nm-shadow-sm: none;
+      --nm-shadow-float: 0 16px 40px rgba(0, 0, 0, 0.48);
+      --nm-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    /* ===== Theme 2: Warm Archival Paper (暖纸物理索引卡) ===== */
+    .nm-canvas[data-nm-theme="light"] {
+      --nm-sidebar: #f2eee6;
+      --nm-bg: #f7f4ee;
+      --nm-bg-image: none;
+      --nm-topbar: #f7f4ee;
+      --nm-surface: #fdfbf7;
+      --nm-raised: #efe9df;
+      --nm-hover: #f5f0e8;
+      --nm-border: rgba(31, 27, 22, 0.09);
+      --nm-border-strong: rgba(31, 27, 22, 0.16);
+      --nm-text: #1f1b16;
+      --nm-text-2: #5e554a;
+      --nm-text-3: #786e62;
+      --nm-accent: #c2481f;
+      --nm-accent-ink: #b54019;
+      --nm-accent-soft: rgba(194, 72, 31, 0.10);
+      --nm-cta-bg: #1f1b16;
+      --nm-cta-text: #fdfbf7;
+      --nm-cta-hover: #332d25;
+      --nm-positive: #15803d;
+      --nm-warning: #b45309;
+      --nm-negative: #dc2626;
+      --nm-blur: 0px;
+      --nm-shadow-sm: 0 1px 2px rgba(31, 27, 22, 0.05);
+      --nm-shadow-float: 0 12px 32px rgba(31, 27, 22, 0.10);
+      --nm-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    }
+
+    /* ===== Theme 3: Studio Mist (克制石雾壁纸磨砂 · 无紫青霓虹) ===== */
+    .nm-canvas[data-nm-theme="mist"] {
+      --nm-sidebar: rgba(18, 19, 21, 0.80);
+      --nm-bg: #1a1c1e;
+      --nm-bg-image:
+        linear-gradient(168deg, #27292c 0%, #1d1f22 36%, #18191b 68%, #211e1b 100%),
+        radial-gradient(ellipse 80% 42% at 78% 12%, rgba(196, 178, 156, 0.14), transparent 65%);
+      --nm-topbar: rgba(20, 21, 23, 0.74);
+      --nm-surface: rgba(26, 27, 30, 0.74);
+      --nm-raised: rgba(38, 40, 44, 0.78);
+      --nm-hover: rgba(44, 46, 50, 0.84);
+      --nm-border: rgba(237, 237, 237, 0.11);
+      --nm-border-strong: rgba(237, 237, 237, 0.18);
+      --nm-text: #ededed;
+      --nm-text-2: #b3b3b8;
+      --nm-text-3: #8b8b91;
+      --nm-accent: #e06236;
+      --nm-accent-ink: #e87a52;
+      --nm-accent-soft: rgba(224, 98, 54, 0.16);
+      --nm-cta-bg: #ededed;
+      --nm-cta-text: #141415;
+      --nm-cta-hover: #ffffff;
+      --nm-positive: #4cc38a;
+      --nm-warning: #d99b26;
+      --nm-negative: #e5484d;
+      --nm-blur: 16px;
+      --nm-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.18);
+      --nm-shadow-float: 0 18px 44px rgba(0, 0, 0, 0.52);
+      --nm-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .nm-canvas {
+      background-color: var(--nm-bg);
+      background-image: var(--nm-bg-image);
+      color: var(--nm-text);
+      transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-sidebar {
+      background: var(--nm-sidebar);
+      border-right: 1px solid var(--nm-border);
+      backdrop-filter: blur(var(--nm-blur));
+      -webkit-backdrop-filter: blur(var(--nm-blur));
+    }
+    .nm-topbar {
+      background: var(--nm-topbar);
+      border-bottom: 1px solid var(--nm-border);
+      backdrop-filter: blur(var(--nm-blur));
+      -webkit-backdrop-filter: blur(var(--nm-blur));
+    }
+    .nm-panel {
+      background: var(--nm-surface);
+      border: 1px solid var(--nm-border);
+      box-shadow: var(--nm-shadow-sm);
+      backdrop-filter: blur(var(--nm-blur));
+      -webkit-backdrop-filter: blur(var(--nm-blur));
+    }
+    .nm-card {
+      background: var(--nm-surface);
+      border: 1px solid var(--nm-border);
+      box-shadow: var(--nm-shadow-sm);
+      backdrop-filter: blur(var(--nm-blur));
+      -webkit-backdrop-filter: blur(var(--nm-blur));
+      transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-card:hover {
+      background: var(--nm-hover);
+      border-color: var(--nm-border-strong);
+    }
+    .nm-card .card-actions {
+      opacity: 0;
+      transform: translateX(4px);
+      transition: opacity 160ms cubic-bezier(0.22, 1, 0.36, 1), transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-card:hover .card-actions,
+    .nm-card:focus-within .card-actions {
+      opacity: 1;
+      transform: translateX(0);
+    }
+
+    /* ===== Private Workspace Bookmark Card Motion (Tactile Instrument Feel) ===== */
+    .nm-ws-card {
+      position: relative;
+      overflow: hidden;
+      transition:
+        background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+        border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    /* Matte neutral specular catch following pointer (zero neon hue) */
+    .nm-ws-card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), rgba(237, 237, 237, 0.055), transparent 70%);
+      transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-canvas[data-nm-theme="light"] .nm-ws-card::before {
+      background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), rgba(31, 27, 22, 0.035), transparent 70%);
+    }
+    /* Precision left index-tab notch (Signal Ember hairline) */
+    .nm-ws-card::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 50%;
+      width: 2px;
+      height: 20px;
+      border-radius: 0 2px 2px 0;
+      background: var(--nm-accent);
+      transform: translateY(-50%) scaleY(0);
+      opacity: 0;
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-ws-card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--nm-inset-top), 0 8px 20px -10px rgba(0, 0, 0, 0.36);
+    }
+    .nm-canvas[data-nm-theme="light"] .nm-ws-card:hover {
+      box-shadow: var(--nm-inset-top), 0 6px 16px -8px rgba(31, 27, 22, 0.12);
+    }
+    .nm-ws-card:hover::before { opacity: 1; }
+    .nm-ws-card:hover::after {
+      transform: translateY(-50%) scaleY(1);
+      opacity: 1;
+    }
+    .nm-ws-card:active {
+      transform: translateY(0) scale(0.985);
+      transition-duration: 90ms;
+    }
+    .nm-ws-card .nm-socket {
+      transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-ws-card .nm-socket svg {
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-ws-card:hover .nm-socket {
+      border-color: var(--nm-border-strong);
+      color: var(--nm-text);
+    }
+    .nm-ws-card:hover .nm-socket svg {
+      transform: scale(1.06);
+    }
+    .nm-ws-card:hover .nm-keycap {
+      border-color: var(--nm-accent);
+      color: var(--nm-accent-ink);
+    }
+
+    /* Staggered card entrance on group / view change */
+    @keyframes nmCardEnter {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .nm-card-enter {
+      animation: nmCardEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      animation-delay: var(--enter-delay, 0ms);
+    }
+
+    /* LAN <-> WAN dual-link switch pulse (single finite flash, never loops) */
+    @keyframes nmRouteFlash {
+      0% { border-color: var(--nm-accent); }
+      100% { border-color: var(--nm-border); }
+    }
+    @keyframes nmRouteTextIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .nm-route-flash {
+      animation: nmRouteFlash 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-route-flash .nm-route-url {
+      animation: nmRouteTextIn 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .nm-card-enter, .nm-route-flash, .nm-route-flash .nm-route-url, .nm-modal-in { animation: none !important; }
+      .nm-ws-card:hover, .nm-ws-card:active, .nm-ws-card:hover .nm-socket svg, .nm-nav-row:hover .nm-nav-label { transform: none !important; }
+      .nm-nav-indicator, .nm-subgroup-wrap, .nm-chevron { transition: none !important; }
+    }
+
+    /* ===== Sidebar Smooth Gliding Indicator & 2-Level Accordion ===== */
+    .nm-nav-indicator {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      height: 32px;
+      border-radius: 8px;
+      background: var(--nm-raised);
+      border: 1px solid var(--nm-border);
+      box-shadow: var(--nm-inset-top);
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0;
+      will-change: transform;
+      transition:
+        transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+        height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-nav-indicator::before {
+      content: "";
+      position: absolute;
+      left: -1px;
+      top: 50%;
+      width: 2px;
+      height: 14px;
+      border-radius: 0 2px 2px 0;
+      background: var(--nm-accent);
+      transform: translateY(-50%);
+    }
+    .nm-nav-row {
+      position: relative;
+      z-index: 1;
+      color: var(--nm-text-2);
+      transition: color 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms cubic-bezier(0.22, 1, 0.36, 1), transform 110ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-nav-row:not(.is-active):hover {
+      background: color-mix(in srgb, var(--nm-raised) 55%, transparent);
+      color: var(--nm-text);
+    }
+    .nm-nav-row.is-active {
+      color: var(--nm-text);
+      font-weight: 500;
+    }
+    .nm-nav-row:active {
+      transform: scale(0.985);
+    }
+    .nm-nav-label {
+      transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-nav-row:hover .nm-nav-label {
+      transform: translateX(2px);
+    }
+    .nm-chevron {
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-chevron.is-open {
+      transform: rotate(90deg);
+    }
+    .nm-subgroup-wrap {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transition:
+        grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-subgroup-wrap.is-open {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+    .nm-subgroup-inner {
+      overflow: hidden;
+    }
+    .nm-tag-btn {
+      background: var(--nm-raised);
+      color: var(--nm-text-2);
+      border: 1px solid var(--nm-border);
+      transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms cubic-bezier(0.22, 1, 0.36, 1), transform 110ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-tag-btn:hover {
+      border-color: var(--nm-border-strong);
+      color: var(--nm-text);
+    }
+    .nm-tag-btn:active { transform: scale(0.96); }
+    .nm-tag-btn.is-active {
+      background: var(--nm-accent-soft);
+      border-color: var(--nm-accent);
+      color: var(--nm-accent-ink);
+    }
+
+    /* Tactile Keycap Signature Detail */
+    .nm-keycap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 20px;
+      height: 20px;
+      padding: 0 5px;
+      border-radius: 4px;
+      font-size: 11px;
+      line-height: 1;
+      background: var(--nm-raised);
+      border: 1px solid var(--nm-border-strong);
+      box-shadow: 0 1px 0 var(--nm-border-strong);
+      color: var(--nm-text-3);
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Buttons */
+    .nm-btn-primary {
+      background: var(--nm-cta-bg);
+      color: var(--nm-cta-text);
+      box-shadow: var(--nm-inset-top);
+      transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-btn-primary:hover { background: var(--nm-cta-hover); }
+    .nm-btn-primary:active { transform: scale(0.98); }
+
+    .nm-btn-secondary {
+      background: var(--nm-raised);
+      color: var(--nm-text);
+      border: 1px solid var(--nm-border);
+      transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-btn-secondary:hover { border-color: var(--nm-border-strong); }
+    .nm-btn-secondary:active { transform: scale(0.98); }
+
+    .nm-btn-ghost {
+      color: var(--nm-text-2);
+      transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nm-btn-ghost:hover {
+      background: var(--nm-raised);
+      color: var(--nm-text);
+    }
+
+    .nm-nav-active {
+      background: var(--nm-raised);
+      color: var(--nm-text);
+      box-shadow: var(--nm-inset-top);
+      border: 1px solid var(--nm-border);
+    }
+
+    .nm-focus:focus-visible {
+      outline: 2px solid var(--nm-accent);
+      outline-offset: 2px;
+    }
+
+    .nm-socket {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: var(--nm-raised);
+      border: 1px solid var(--nm-border);
+      color: var(--nm-text-2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .line-clamp-2 {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    @keyframes nmModalIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .nm-modal-in {
+      animation: nmModalIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(133, 133, 139, 0.28); border-radius: 999px; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+
+  <!-- ==================== PROTOTYPE SPEC BAR ==================== -->
+  <div class="sticky top-0 z-50 bg-[var(--card)] border-b border-[var(--border)] px-4 h-12 flex items-center justify-between gap-4 text-xs">
+    <div class="flex items-center gap-2 shrink-0">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="text-[var(--foreground)]"><path d="M5 4h14v16l-7-4-7 4V4z"/><path d="M9 9h6"/></svg>
+      <span class="font-medium text-[var(--foreground)]">NaviMark 设计图稿</span>
+      <span class="hidden md:inline text-[var(--muted-foreground)]">精密仪表台 × 物理索引卡</span>
+    </div>
+
+    <!-- Screen Switcher -->
+    <div class="flex items-center gap-1 overflow-x-auto" id="screenTabs">
+      <button data-screen="workspace" class="screen-tab h-7 px-3 rounded-md font-medium cursor-pointer bg-[var(--foreground)] text-[var(--background)]">导航主页</button>
+      <div class="flex items-center p-0.5 rounded-md bg-[var(--background)] border border-[var(--border)] mr-1" title="同一主页按登录态渐进展示">
+        <button id="authOwnerBtn" onclick="setAuthState(true)" class="h-6 px-2 rounded text-[11px] font-medium cursor-pointer bg-[var(--card)] text-[var(--foreground)]">已登录</button>
+        <button id="authGuestBtn" onclick="setAuthState(false)" class="h-6 px-2 rounded text-[11px] font-medium cursor-pointer text-[var(--muted-foreground)]">未登录访客</button>
+      </div>
+      <button data-screen="admin" class="screen-tab h-7 px-3 rounded-md font-medium cursor-pointer text-[var(--muted-foreground)] hover:text-[var(--foreground)]">管理控制台</button>
+      <button data-screen="extension" class="screen-tab h-7 px-3 rounded-md font-medium cursor-pointer text-[var(--muted-foreground)] hover:text-[var(--foreground)]">浏览器扩展</button>
+      <button data-screen="mobile" class="screen-tab h-7 px-3 rounded-md font-medium cursor-pointer text-[var(--muted-foreground)] hover:text-[var(--foreground)]">移动端 375px</button>
+      <span class="w-px h-4 bg-[var(--border)] mx-1"></span>
+      <button id="openCmdBtn" class="h-7 px-2.5 rounded-md font-medium cursor-pointer text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--background)] flex items-center gap-1.5">
+        <span>命令搜索</span>
+        <span class="font-mono-num text-[11px] opacity-75">⌘K</span>
+      </button>
+      <button id="openDrawerBtn" class="h-7 px-2.5 rounded-md font-medium cursor-pointer text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--background)]">添加抽屉</button>
+    </div>
+
+    <!-- Theme Switcher -->
+    <div class="flex items-center gap-1 shrink-0 p-0.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+      <button data-theme="dark" class="theme-btn h-6 px-2.5 rounded-md font-medium cursor-pointer bg-[var(--card)] text-[var(--foreground)]">石墨暗色</button>
+      <button data-theme="light" class="theme-btn h-6 px-2.5 rounded-md font-medium cursor-pointer text-[var(--muted-foreground)]">暖纸浅色</button>
+      <button data-theme="mist" class="theme-btn h-6 px-2.5 rounded-md font-medium cursor-pointer text-[var(--muted-foreground)]">雾灰磨砂</button>
+    </div>
+  </div>
+
+  <!-- ==================== DESIGN CANVAS ==================== -->
+  <div id="nmCanvas" class="nm-canvas min-h-[760px] relative" data-nm-theme="dark">
+
+    <!-- ==================== 1. UNIFIED HOMEPAGE (AUTH-ADAPTIVE) ==================== -->
+    <section id="screen-workspace" class="flex min-h-[760px]">
+      <!-- Left Sidebar: 256px (w-64), 16px padding, strict 4px rhythm -->
+      <aside class="nm-sidebar w-64 shrink-0 hidden md:flex flex-col justify-between p-4 select-none">
+        <div>
+          <!-- Brand Wordmark (Flat single-color mark + 600 wordmark, zero gradient/version pill) -->
+          <div class="h-8 flex items-center justify-between px-2 mb-4">
+            <div class="flex items-center gap-2">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="color:var(--nm-accent-ink)"><path d="M5 4h14v16l-7-4-7 4V4z"/><line x1="9" y1="9" x2="15" y2="9"/></svg>
+              <span class="text-base font-semibold tracking-normal" style="color:var(--nm-text)">NaviMark</span>
+            </div>
+            <span id="brandTotalCount" class="font-mono-num text-xs" style="color:var(--nm-text-3)">14 项</span>
+          </div>
+
+          <!-- Primary Action (Logged-in Owner Only) -->
+          <button data-auth-only onclick="openDrawer()" class="nm-btn-primary nm-focus w-full h-9 px-4 rounded-lg text-sm font-medium flex items-center justify-center gap-2 cursor-pointer mb-6">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>添加书签</span>
+          </button>
+
+          <!-- Unified Sliding Nav Wrapper (Views + 2-Level Groups) -->
+          <div id="wsNavContainer" class="relative">
+            <div id="wsNavIndicator" class="nm-nav-indicator" aria-hidden="true"></div>
+
+            <!-- Views Group: 32px row height, 4px gap, 16px icon box -->
+            <nav class="space-y-1">
+              <button data-group="all" class="nav-item nm-nav-row is-active nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center justify-between cursor-pointer">
+                <span class="nm-nav-label flex items-center gap-2">
+                  <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span>
+                  <span>全部书签</span>
+                </span>
+                <span id="navAllCount" class="font-mono-num text-xs" style="color:var(--nm-text-3)">14</span>
+              </button>
+
+              <button data-group="pinned" class="nav-item nm-nav-row nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center justify-between cursor-pointer">
+                <span class="nm-nav-label flex items-center gap-2">
+                  <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1V4H8v2h1z"/></svg></span>
+                  <span>置顶常用</span>
+                </span>
+                <span id="navPinnedCount" class="font-mono-num text-xs" style="color:var(--nm-text-3)">6</span>
+              </button>
+
+              <button data-auth-only data-group="inbox" class="nav-item nm-nav-row nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center justify-between cursor-pointer">
+                <span class="nm-nav-label flex items-center gap-2">
+                  <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></span>
+                  <span>待整理收件箱</span>
+                </span>
+                <span class="font-mono-num text-xs" style="color:var(--nm-text-3)">3</span>
+              </button>
+            </nav>
+
+            <!-- Section Label: 24px above (mt-6), 8px below (mb-2), sentence case -->
+            <div class="mt-6 mb-2 px-2 text-xs font-normal" style="color:var(--nm-text-3)">分组目录</div>
+            <nav class="space-y-1">
+              <!-- Group 01: Homelab (2-level smooth accordion, auth-only) -->
+              <div data-auth-only>
+                <div class="flex items-center">
+                  <button data-group="homelab" class="nav-item nm-nav-row nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center justify-between cursor-pointer">
+                    <span class="nm-nav-label flex items-center gap-2">
+                      <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="1.5"/><rect x="2" y="14" width="20" height="7" rx="1.5"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg></span>
+                      <span>Homelab 服务</span>
+                    </span>
+                    <span class="flex items-center gap-1.5 font-mono-num text-xs" style="color:var(--nm-text-3)">
+                      <span>私有</span>
+                      <span>6</span>
+                      <span onclick="event.stopPropagation();toggleSubgroup('homelab')" title="展开/收起子分组" class="w-4 h-4 flex items-center justify-center rounded hover:opacity-100 opacity-75">
+                        <svg id="chev-homelab" class="nm-chevron is-open" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                      </span>
+                    </span>
+                  </button>
+                </div>
+                <div id="sub-homelab" class="nm-subgroup-wrap is-open">
+                  <div class="nm-subgroup-inner">
+                    <div class="mt-1 ml-4 pl-2 space-y-1" style="border-left:1px solid var(--nm-border)">
+                      <button data-group="homelab:infra" class="nav-item nm-nav-row nm-focus w-full h-7 px-2 rounded-lg text-xs flex items-center justify-between cursor-pointer">
+                        <span class="nm-nav-label">基础设施与容器</span>
+                        <span class="font-mono-num text-[11px]" style="color:var(--nm-text-3)">3</span>
+                      </button>
+                      <button data-group="homelab:media" class="nav-item nm-nav-row nm-focus w-full h-7 px-2 rounded-lg text-xs flex items-center justify-between cursor-pointer">
+                        <span class="nm-nav-label">影音、相册与下载</span>
+                        <span class="font-mono-num text-[11px]" style="color:var(--nm-text-3)">3</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Group 02: Dev (2-level smooth accordion, public) -->
+              <div>
+                <button data-group="dev" class="nav-item nm-nav-row nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center justify-between cursor-pointer">
+                  <span class="nm-nav-label flex items-center gap-2">
+                    <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></span>
+                    <span>开发与效率</span>
+                  </span>
+                  <span class="flex items-center gap-1.5 font-mono-num text-xs" style="color:var(--nm-text-3)">
+                    <span>4</span>
+                    <span onclick="event.stopPropagation();toggleSubgroup('dev')" title="展开/收起子分组" class="w-4 h-4 flex items-center justify-center rounded hover:opacity-100 opacity-75">
+                      <svg id="chev-dev" class="nm-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                    </span>
+                  </span>
+                </button>
+                <div id="sub-dev" class="nm-subgroup-wrap">
+                  <div class="nm-subgroup-inner">
+                    <div class="mt-1 ml-4 pl-2 space-y-1" style="border-left:1px solid var(--nm-border)">
+                      <button data-group="dev:backend" class="nav-item nm-nav-row nm-focus w-full h-7 px-2 rounded-lg text-xs flex items-center justify-between cursor-pointer">
+                        <span class="nm-nav-label">框架与数据库</span>
+                        <span class="font-mono-num text-[11px]" style="color:var(--nm-text-3)">2</span>
+                      </button>
+                      <button data-group="dev:platform" class="nav-item nm-nav-row nm-focus w-full h-7 px-2 rounded-lg text-xs flex items-center justify-between cursor-pointer">
+                        <span class="nm-nav-label">代码与云托管</span>
+                        <span class="font-mono-num text-[11px]" style="color:var(--nm-text-3)">2</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Group 03: Design -->
+              <button data-group="design" class="nav-item nm-nav-row nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center justify-between cursor-pointer">
+                <span class="nm-nav-label flex items-center gap-2">
+                  <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg></span>
+                  <span>设计与参考</span>
+                </span>
+                <span class="font-mono-num text-xs" style="color:var(--nm-text-3)">4</span>
+              </button>
+
+              <!-- Share Link -->
+              <button data-auth-only data-group="share" class="nav-item nm-nav-row nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center justify-between cursor-pointer">
+                <span class="nm-nav-label flex items-center gap-2">
+                  <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span>
+                  <span>专题链接分享</span>
+                </span>
+                <span class="font-mono-num text-xs" style="color:var(--nm-text-3)">加密</span>
+              </button>
+            </nav>
+          </div>
+
+          <!-- Tags: 24px above, 8px below -->
+          <div class="mt-6 mb-2 px-2 text-xs font-normal" style="color:var(--nm-text-3)">标签索引</div>
+          <div class="flex flex-wrap gap-2 px-2" id="tagFilterWrap">
+            <button data-auth-only data-tag="自托管" class="tag-chip nm-tag-btn h-6 px-2 rounded text-xs cursor-pointer">自托管</button>
+            <button data-tag="开源" class="tag-chip nm-tag-btn h-6 px-2 rounded text-xs cursor-pointer">开源</button>
+            <button data-tag="设计" class="tag-chip nm-tag-btn h-6 px-2 rounded text-xs cursor-pointer">设计</button>
+            <button data-tag="AI" class="tag-chip nm-tag-btn h-6 px-2 rounded text-xs cursor-pointer">AI</button>
+            <button data-tag="影音" class="tag-chip nm-tag-btn h-6 px-2 rounded text-xs cursor-pointer">影音</button>
+          </div>
+        </div>
+
+        <!-- Bottom Maintenance & Auth Switch -->
+        <div class="pt-4 mt-6 space-y-1" style="border-top:1px solid var(--nm-border)">
+          <button data-auth-only onclick="showToast('数据治理：检测到 1 条失效链接、1 组重复书签')" class="nm-btn-ghost nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center justify-between cursor-pointer">
+            <span class="flex items-center gap-2">
+              <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg></span>
+              <span>死链与去重</span>
+            </span>
+            <span class="font-mono-num text-xs" style="color:var(--nm-accent-ink)">2</span>
+          </button>
+
+          <button data-auth-only onclick="switchScreen('admin')" class="nm-btn-ghost nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center justify-between cursor-pointer">
+            <span class="flex items-center gap-2">
+              <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg></span>
+              <span>管理控制台</span>
+            </span>
+            <span class="font-mono-num text-xs" style="color:var(--nm-text-3)">/admin</span>
+          </button>
+
+          <button data-auth-only onclick="setAuthState(false)" class="nm-btn-ghost nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center justify-between cursor-pointer">
+            <span class="flex items-center gap-2">
+              <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></span>
+              <span>访客视角预览</span>
+            </span>
+            <span class="nm-keycap">⇧P</span>
+          </button>
+
+          <button data-guest-only onclick="setAuthState(true)" class="hidden nm-btn-secondary nm-focus w-full h-8 px-2 rounded-lg text-xs font-medium flex items-center justify-between cursor-pointer">
+            <span class="flex items-center gap-2">
+              <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg></span>
+              <span>登录查看私有内容</span>
+            </span>
+            <span class="nm-keycap">⇧P</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Main Column -->
+      <div class="flex-1 flex flex-col min-w-0">
+        <!-- Top Header: 56px tall (h-14), quiet chrome -->
+        <header class="nm-topbar sticky top-0 z-20 h-14 px-6 flex items-center justify-between gap-4">
+          <!-- Search Trigger -->
+          <button onclick="openCmd()" class="nm-focus flex-1 max-w-lg h-9 px-3 rounded-lg flex items-center justify-between gap-3 cursor-pointer text-left" style="background:var(--nm-surface);border:1px solid var(--nm-border)">
+            <span class="flex items-center gap-2 text-sm truncate" style="color:var(--nm-text-3)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="shrink-0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <span id="searchPlaceholderText">搜索书签、拼音或外部引擎</span>
+            </span>
+            <span class="nm-keycap">⌘K</span>
+          </button>
+
+          <!-- Right Minimal Controls -->
+          <div class="flex items-center gap-2 shrink-0">
+            <button data-auth-only id="toggleStripBtn" onclick="toggleStrip()" class="nm-btn-secondary nm-focus h-8 px-3 rounded-lg text-xs font-medium flex items-center gap-2 cursor-pointer">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/></svg>
+              <span class="hidden sm:inline">仪表条</span>
+            </button>
+
+            <button data-auth-only onclick="switchScreen('admin')" title="进入管理控制台" class="h-8 px-2.5 rounded-lg flex items-center gap-2 text-xs font-medium cursor-pointer" style="background:var(--nm-surface);border:1px solid var(--nm-border);color:var(--nm-text-2)">
+              <span class="w-4 h-4 rounded flex items-center justify-center text-[11px] font-mono-num" style="background:var(--nm-raised);color:var(--nm-text)">A</span>
+              <span>Alex</span>
+            </button>
+
+            <button data-guest-only onclick="setAuthState(true)" class="hidden nm-btn-secondary nm-focus h-8 px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer">
+              <span>登录</span>
+            </button>
+          </div>
+        </header>
+
+        <!-- Fluid Content Area (max 1440px, 24px padding, 32px section spacing) -->
+        <main class="p-6 max-w-[1440px] w-full mx-auto space-y-8">
+
+          <!-- ===== MOMENT 1: ASYMMETRIC INSTRUMENT SWITCHBOARD (7:5, Logged-in Only) ===== -->
+          <div data-auth-only id="instrumentStrip" class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <!-- Left 7 Cols: Homelab Switchboard + Node Telemetry -->
+            <div class="nm-panel lg:col-span-7 rounded-2xl p-5 flex flex-col justify-between gap-5">
+              <div class="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div class="text-xs" style="color:var(--nm-text-3)">Homelab 链路控制台</div>
+                  <div class="flex items-center gap-3 mt-1">
+                    <span id="switchboardStatusTitle" class="text-base font-medium" style="color:var(--nm-text)">局域网直连已激活</span>
+                    <span class="font-mono-num text-xs flex items-center gap-1.5" style="color:var(--nm-text-2)">
+                      <span class="w-1.5 h-1.5 rounded-full" style="background:var(--nm-positive)"></span>
+                      <span id="probeReadout">192.168.1.10 · 8 ms</span>
+                    </span>
+                  </div>
+                </div>
+
+                <!-- Physical Rocker Switch (LAN / WAN) -->
+                <div class="p-1 rounded-lg flex items-center gap-1" style="background:var(--nm-bg);border:1px solid var(--nm-border)">
+                  <button id="btnLan" onclick="setNetMode('lan')" class="nm-focus h-7 px-3 rounded-md text-xs font-medium font-mono-num cursor-pointer flex items-center gap-1.5" style="background:var(--nm-raised);color:var(--nm-text);border:1px solid var(--nm-border-strong)">
+                    <span class="w-1.5 h-1.5 rounded-full" style="background:var(--nm-accent)"></span>
+                    <span>LAN</span>
+                  </button>
+                  <button id="btnWan" onclick="setNetMode('wan')" class="nm-focus h-7 px-3 rounded-md text-xs font-medium font-mono-num cursor-pointer" style="color:var(--nm-text-3);border:1px solid transparent">WAN</button>
+                </div>
+              </div>
+
+              <!-- Telemetry Bar Row: single neutral ramp, accent only on highest metric -->
+              <div class="grid grid-cols-3 gap-4 pt-4" style="border-top:1px solid var(--nm-border)">
+                <div>
+                  <div class="flex items-baseline justify-between mb-2">
+                    <span class="text-xs" style="color:var(--nm-text-3)">PVE CPU</span>
+                    <span class="font-mono-num text-sm font-medium" style="color:var(--nm-text)">24%</span>
+                  </div>
+                  <div class="h-1 rounded-full overflow-hidden" style="background:var(--nm-raised)">
+                    <div class="h-full rounded-full" style="width:24%;background:var(--nm-text-2)"></div>
+                  </div>
+                </div>
+                <div>
+                  <div class="flex items-baseline justify-between mb-2">
+                    <span class="text-xs" style="color:var(--nm-text-3)">内存 32 GB</span>
+                    <span class="font-mono-num text-sm font-medium" style="color:var(--nm-text)">61%</span>
+                  </div>
+                  <div class="h-1 rounded-full overflow-hidden" style="background:var(--nm-raised)">
+                    <div class="h-full rounded-full" style="width:61%;background:var(--nm-text-2)"></div>
+                  </div>
+                </div>
+                <div>
+                  <div class="flex items-baseline justify-between mb-2">
+                    <span class="text-xs" style="color:var(--nm-text-3)">NAS 存储池</span>
+                    <span class="font-mono-num text-sm font-medium" style="color:var(--nm-accent-ink)">71%</span>
+                  </div>
+                  <div class="h-1 rounded-full overflow-hidden" style="background:var(--nm-raised)">
+                    <div class="h-full rounded-full" style="width:71%;background:var(--nm-accent)"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right 5 Cols: Desk Clock / Weather Meta + Compact Checklist -->
+            <div class="nm-panel lg:col-span-5 rounded-2xl p-5 flex flex-col justify-between gap-4">
+              <div class="flex items-baseline justify-between gap-4 pb-3" style="border-bottom:1px solid var(--nm-border)">
+                <div class="flex items-baseline gap-3">
+                  <span id="liveClock" class="font-mono-num text-2xl font-medium" style="color:var(--nm-text)">10:02</span>
+                  <span class="text-xs" style="color:var(--nm-text-2)">11月25日 周三</span>
+                </div>
+                <span class="font-mono-num text-xs" style="color:var(--nm-text-3)">上海 18°C 晴</span>
+              </div>
+
+              <div class="space-y-2" id="todoList">
+                <div class="flex items-center justify-between text-xs mb-1">
+                  <span style="color:var(--nm-text-3)">今日备忘</span>
+                  <span id="todoCounter" class="font-mono-num" style="color:var(--nm-text-3)">1 / 3</span>
+                </div>
+                <label class="flex items-center gap-2.5 text-sm cursor-pointer">
+                  <input type="checkbox" checked onchange="updateTodoCount()" class="w-3.5 h-3.5 rounded" style="accent-color:var(--nm-accent)" />
+                  <span class="line-through" style="color:var(--nm-text-3)">完成 NaviMark PRD 与技术选型定稿</span>
+                </label>
+                <label class="flex items-center gap-2.5 text-sm cursor-pointer">
+                  <input type="checkbox" onchange="updateTodoCount()" class="w-3.5 h-3.5 rounded" style="accent-color:var(--nm-accent)" />
+                  <span style="color:var(--nm-text)">核对群晖 Immich 定时备份脚本</span>
+                </label>
+                <label class="flex items-center gap-2.5 text-sm cursor-pointer">
+                  <input type="checkbox" onchange="updateTodoCount()" class="w-3.5 h-3.5 rounded" style="accent-color:var(--nm-accent)" />
+                  <span style="color:var(--nm-text)">清理收件箱中 3 条待分类书签</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pinned Quick Launch Bar -->
+          <div id="pinnedSection" class="space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="font-mono-num text-xs" style="color:var(--nm-text-3)">00</span>
+                <h2 class="text-sm font-medium" style="color:var(--nm-text)">置顶启动台</h2>
+              </div>
+              <div data-auth-only class="hidden sm:flex items-center gap-2 text-xs" style="color:var(--nm-text-3)">
+                <span>按住</span>
+                <span class="nm-keycap">⇧</span>
+                <span>点击切换备用链路</span>
+              </div>
+            </div>
+            <div id="pinnedGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3"></div>
+          </div>
+
+          <!-- Toolbar Row: Active Context + View Switcher -->
+          <div class="flex flex-wrap items-center justify-between gap-4 pt-2" style="border-top:1px solid var(--nm-border)">
+            <div class="flex items-center gap-3">
+              <h2 id="activeGroupHeading" class="text-sm font-medium" style="color:var(--nm-text)">全部书签</h2>
+              <span data-guest-only class="hidden text-xs font-mono-num" style="color:var(--nm-text-3)">仅展示公开内容</span>
+              <button id="activeFilterBadge" onclick="clearFilters()" class="hidden h-6 px-2 rounded text-xs font-mono-num items-center gap-1.5 cursor-pointer" style="background:var(--nm-accent-soft);color:var(--nm-accent-ink)"></button>
+            </div>
+
+            <div class="p-0.5 rounded-lg flex items-center gap-0.5" style="background:var(--nm-surface);border:1px solid var(--nm-border)">
+              <button data-view="card" onclick="setViewMode('card')" class="view-btn nm-focus h-7 px-2.5 rounded-md text-xs font-medium cursor-pointer" style="background:var(--nm-raised);color:var(--nm-text)">卡片</button>
+              <button data-view="compact" onclick="setViewMode('compact')" class="view-btn nm-focus h-7 px-2.5 rounded-md text-xs font-medium cursor-pointer" style="color:var(--nm-text-3)">图标墙</button>
+              <button data-view="list" onclick="setViewMode('list')" class="view-btn nm-focus h-7 px-2.5 rounded-md text-xs font-medium cursor-pointer" style="color:var(--nm-text-3)">列表</button>
+            </div>
+          </div>
+
+          <!-- Grouped Bookmark Sections -->
+          <div id="groupsStream" class="space-y-8 pb-8"></div>
+        </main>
+      </div>
+    </section>
+
+    <!-- ==================== 2. BROWSER EXTENSION POPUP ==================== -->
+    <section id="screen-extension" class="hidden min-h-[760px] flex items-center justify-center p-6">
+      <div class="flex flex-col lg:flex-row items-start lg:items-center gap-12 max-w-4xl w-full justify-center">
+        <!-- 380px Tactile Extension Popup -->
+        <div class="w-[380px] max-w-full nm-panel rounded-2xl overflow-hidden" style="box-shadow:var(--nm-shadow-float)">
+          <div class="h-12 px-4 flex items-center justify-between" style="border-bottom:1px solid var(--nm-border);background:var(--nm-sidebar)">
+            <div class="flex items-center gap-2">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="color:var(--nm-accent-ink)"><path d="M5 4h14v16l-7-4-7 4V4z"/><line x1="9" y1="9" x2="15" y2="9"/></svg>
+              <span class="text-sm font-medium" style="color:var(--nm-text)">收藏当前页面</span>
+            </div>
+            <span class="font-mono-num text-xs flex items-center gap-1.5" style="color:var(--nm-text-3)">
+              <span class="w-1.5 h-1.5 rounded-full" style="background:var(--nm-positive)"></span>
+              <span>已连接</span>
+            </span>
+          </div>
+
+          <!-- Deduplication Alert (quiet left-bar accent, no glowing amber box) -->
+          <div id="extDupBanner" class="mx-4 mt-4 p-3 rounded-lg text-xs" style="background:var(--nm-raised);border-left:2px solid var(--nm-warning)">
+            <div class="font-medium" style="color:var(--nm-text)">库中已存在同一链接</div>
+            <div class="mt-1" style="color:var(--nm-text-2)">位于「设计与参考」，保存将更新简介并合并新标签</div>
+          </div>
+
+          <div class="p-4 space-y-4">
+            <!-- Captured Page Info -->
+            <div class="flex items-center gap-3 p-3 rounded-lg" style="background:var(--nm-raised);border:1px solid var(--nm-border)">
+              <div class="nm-socket">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m12 19 7-7 3 3-7 7-3-3z"/><path d="m18 13-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>
+              </div>
+              <div class="min-w-0 flex-1">
+                <input type="text" value="Lucide — 开源线性矢量图标库" class="w-full bg-transparent outline-none text-sm font-medium" style="color:var(--nm-text)" />
+                <div class="font-mono-num text-xs truncate mt-0.5" style="color:var(--nm-text-3)">lucide.dev/icons</div>
+              </div>
+            </div>
+
+            <!-- Quiet AI Suggestion Block (zero sparkles, zero purple gradient) -->
+            <div class="p-3 rounded-lg space-y-2" style="background:var(--nm-bg);border:1px solid var(--nm-border)">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-medium" style="color:var(--nm-text-2)">自动摘要与分类建议</span>
+                <span class="font-mono-num" style="color:var(--nm-text-3)">0.6 s</span>
+              </div>
+              <p class="text-xs leading-relaxed" style="color:var(--nm-text-2)">
+                提供 1500 余枚统一 1.5px 线宽的开源 SVG 图标，支持 React、Vue 与原生 Web
+              </p>
+              <div class="flex flex-wrap gap-1.5 pt-1">
+                <button onclick="showToast('已采纳建议分类：设计与参考')" class="h-6 px-2 rounded text-xs cursor-pointer" style="background:var(--nm-accent-soft);color:var(--nm-accent-ink)">+ 设计与参考</button>
+                <button onclick="showToast('已添加标签：设计')" class="h-6 px-2 rounded text-xs cursor-pointer" style="background:var(--nm-raised);color:var(--nm-text-2);border:1px solid var(--nm-border)">+ 设计</button>
+                <button onclick="showToast('已添加标签：开源')" class="h-6 px-2 rounded text-xs cursor-pointer" style="background:var(--nm-raised);color:var(--nm-text-2);border:1px solid var(--nm-border)">+ 开源</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label class="block mb-1.5" style="color:var(--nm-text-3)">分组</label>
+                <div class="h-9 px-3 rounded-lg flex items-center justify-between" style="background:var(--nm-raised);border:1px solid var(--nm-border);color:var(--nm-text)">
+                  <span>设计与参考</span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="6 9 12 15 18 9"/></svg>
+                </div>
+              </div>
+              <div>
+                <label class="block mb-1.5" style="color:var(--nm-text-3)">可见性</label>
+                <div class="h-9 px-3 rounded-lg flex items-center justify-between" style="background:var(--nm-raised);border:1px solid var(--nm-border);color:var(--nm-text)">
+                  <span>公开可见</span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="6 9 12 15 18 9"/></svg>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between pt-3" style="border-top:1px solid var(--nm-border)">
+              <button onclick="document.getElementById('extDupBanner').classList.toggle('hidden')" class="text-xs cursor-pointer" style="color:var(--nm-text-3)">切换查重提示</button>
+              <div class="flex items-center gap-2">
+                <button class="nm-btn-secondary h-8 px-3 rounded-lg text-xs cursor-pointer">取消</button>
+                <button onclick="showToast('已保存并增量同步至浏览器书签栏')" class="nm-btn-primary h-8 px-4 rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1.5">
+                  <span>保存</span>
+                  <span class="font-mono-num opacity-70">↵</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Concise Companion Notes -->
+        <div class="max-w-xs space-y-4">
+          <div class="font-mono-num text-xs" style="color:var(--nm-text-3)">Chrome / Edge / Firefox · MV3</div>
+          <h3 class="text-lg font-medium" style="color:var(--nm-text)">扩展弹窗与书签同步</h3>
+          <ul class="space-y-3 text-sm" style="color:var(--nm-text-2)">
+            <li>快捷键 <span class="nm-keycap">Alt</span> <span class="nm-keycap">D</span> 唤起，自动抓取标题与归一化查重</li>
+            <li>可选接管新标签页，直读本地缓存，首屏无白屏</li>
+            <li>指定文件夹双向同步，批量误删自动熔断暂停</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. MOBILE 375px VIEW ==================== -->
+    <section id="screen-mobile" class="hidden min-h-[760px] flex items-center justify-center p-6">
+      <div class="flex flex-col lg:flex-row items-center gap-12">
+        <!-- 375px Device Frame -->
+        <div class="w-[375px] h-[712px] rounded-[36px] p-2 flex flex-col" style="background:#0a0a0b;border:1px solid rgba(237,237,237,0.18);box-shadow:var(--nm-shadow-float)">
+          <div class="w-24 h-5 rounded-full mx-auto mb-2 shrink-0" style="background:#000000"></div>
+          <div class="flex-1 rounded-[28px] overflow-hidden flex flex-col relative nm-canvas" style="border:1px solid var(--nm-border)">
+            <!-- Mobile Topbar -->
+            <div class="nm-topbar h-12 px-4 flex items-center justify-between shrink-0">
+              <div class="flex items-center gap-2">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="color:var(--nm-accent-ink)"><path d="M5 4h14v16l-7-4-7 4V4z"/><line x1="9" y1="9" x2="15" y2="9"/></svg>
+                <span class="text-sm font-medium" style="color:var(--nm-text)">NaviMark</span>
+              </div>
+              <span class="font-mono-num text-xs flex items-center gap-1.5" style="color:var(--nm-text-2)">
+                <span class="w-1.5 h-1.5 rounded-full" style="background:var(--nm-positive)"></span>
+                <span>LAN · 8 ms</span>
+              </span>
+            </div>
+
+            <!-- Mobile Scroll Body -->
+            <div class="p-4 space-y-5 flex-1 overflow-y-auto pb-20">
+              <button onclick="openCmd()" class="w-full h-10 px-3 rounded-lg flex items-center gap-2 text-sm cursor-pointer" style="background:var(--nm-surface);border:1px solid var(--nm-border);color:var(--nm-text-3)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <span>搜索书签或外部引擎</span>
+              </button>
+
+              <!-- Filter Chips -->
+              <div class="flex items-center gap-2 overflow-x-auto">
+                <span class="h-8 px-3 rounded-lg text-xs font-medium flex items-center shrink-0" style="background:var(--nm-cta-bg);color:var(--nm-cta-text)">全部</span>
+                <span class="h-8 px-3 rounded-lg text-xs flex items-center shrink-0" style="background:var(--nm-surface);border:1px solid var(--nm-border);color:var(--nm-text-2)">Homelab</span>
+                <span class="h-8 px-3 rounded-lg text-xs flex items-center shrink-0" style="background:var(--nm-surface);border:1px solid var(--nm-border);color:var(--nm-text-2)">开发与效率</span>
+                <span class="h-8 px-3 rounded-lg text-xs flex items-center shrink-0" style="background:var(--nm-surface);border:1px solid var(--nm-border);color:var(--nm-text-2)">设计与参考</span>
+              </div>
+
+              <!-- Mobile Pinned 2-Col -->
+              <div class="space-y-2">
+                <div class="text-xs" style="color:var(--nm-text-3)">置顶启动台</div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div class="nm-card rounded-xl p-3 flex items-center gap-2.5">
+                    <div class="nm-socket"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="20" height="7" rx="1"/><rect x="2" y="14" width="20" height="7" rx="1"/></svg></div>
+                    <div class="min-w-0">
+                      <div class="text-sm font-medium truncate">群晖 DSM</div>
+                      <div class="font-mono-num text-xs" style="color:var(--nm-positive)">8 ms</div>
+                    </div>
+                  </div>
+                  <div class="nm-card rounded-xl p-3 flex items-center gap-2.5">
+                    <div class="nm-socket"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg></div>
+                    <div class="min-w-0">
+                      <div class="text-sm font-medium truncate">Proxmox VE</div>
+                      <div class="font-mono-num text-xs" style="color:var(--nm-positive)">11 ms</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Mobile Bookmark Rows -->
+              <div class="space-y-2">
+                <div class="text-xs" style="color:var(--nm-text-3)">最近访问</div>
+                <div class="nm-card rounded-xl p-3 flex items-center justify-between gap-3">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="nm-socket"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="6 4 20 12 6 20 6 4"/></svg></div>
+                    <div class="min-w-0">
+                      <div class="text-sm font-medium truncate">Jellyfin 影音库</div>
+                      <div class="font-mono-num text-xs truncate" style="color:var(--nm-text-3)">192.168.1.10:8096</div>
+                    </div>
+                  </div>
+                  <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:var(--nm-positive)"></span>
+                </div>
+                <div class="nm-card rounded-xl p-3 flex items-center justify-between gap-3">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="nm-socket"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><path d="M9 12h6"/></svg></div>
+                    <div class="min-w-0">
+                      <div class="text-sm font-medium truncate">Immich 相册</div>
+                      <div class="font-mono-num text-xs truncate" style="color:var(--nm-text-3)">192.168.1.10:2283</div>
+                    </div>
+                  </div>
+                  <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:var(--nm-positive)"></span>
+                </div>
+                <div class="nm-card rounded-xl p-3 flex items-center justify-between gap-3">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="nm-socket"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg></div>
+                    <div class="min-w-0">
+                      <div class="text-sm font-medium truncate">GitHub</div>
+                      <div class="font-mono-num text-xs truncate" style="color:var(--nm-text-3)">github.com</div>
+                    </div>
+                  </div>
+                  <span class="text-xs" style="color:var(--nm-text-3)">公开</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Mobile Bottom Bar (44px+ targets) -->
+            <div class="nm-topbar absolute bottom-0 inset-x-0 h-14 px-4 flex items-center justify-around" style="border-top:1px solid var(--nm-border);border-bottom:none">
+              <button class="h-11 min-w-[44px] flex flex-col items-center justify-center gap-1 text-xs" style="color:var(--nm-accent-ink)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                <span>索引</span>
+              </button>
+              <button onclick="openCmd()" class="h-11 min-w-[44px] flex flex-col items-center justify-center gap-1 text-xs cursor-pointer" style="color:var(--nm-text-3)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <span>搜索</span>
+              </button>
+              <button onclick="openDrawer()" class="nm-btn-primary h-10 w-10 rounded-xl flex items-center justify-center cursor-pointer" aria-label="添加书签">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              </button>
+              <button class="h-11 min-w-[44px] flex flex-col items-center justify-center gap-1 text-xs" style="color:var(--nm-text-3)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="20" height="7" rx="1"/><rect x="2" y="14" width="20" height="7" rx="1"/></svg>
+                <span>服务</span>
+              </button>
+              <button class="h-11 min-w-[44px] flex flex-col items-center justify-center gap-1 text-xs" style="color:var(--nm-text-3)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+                <span>设置</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="max-w-xs space-y-3">
+          <div class="font-mono-num text-xs" style="color:var(--nm-text-3)">375px · PWA 离线只读镜像</div>
+          <h3 class="text-lg font-medium" style="color:var(--nm-text)">移动端单手操作</h3>
+          <p class="text-sm leading-relaxed" style="color:var(--nm-text-2)">
+            底部操作栏全部保证 44px 触控热区，顶栏直观保留当前链路与探针延迟，断网时仍可检索本地 IndexedDB 缓存。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4.5 ADMIN CONSOLE (/admin) ==================== -->
+    <section id="screen-admin" class="hidden flex min-h-[760px]">
+      <!-- Admin Left Sidebar: 256px, Two-Section Structure -->
+      <aside class="nm-sidebar w-64 shrink-0 hidden md:flex flex-col justify-between p-4 select-none">
+        <div>
+          <div class="h-8 flex items-center justify-between px-2 mb-4">
+            <div class="flex items-center gap-2">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="color:var(--nm-accent-ink)"><path d="M5 4h14v16l-7-4-7 4V4z"/><line x1="9" y1="9" x2="15" y2="9"/></svg>
+              <span class="text-base font-semibold" style="color:var(--nm-text)">管理控制台</span>
+            </div>
+            <span class="font-mono-num text-xs" style="color:var(--nm-text-3)">/admin</span>
+          </div>
+
+          <div id="adminNavContainer" class="relative">
+            <div id="adminNavIndicator" class="nm-nav-indicator" aria-hidden="true"></div>
+            <div class="mt-2 mb-2 px-2 text-xs" style="color:var(--nm-text-3)">内容管理</div>
+            <nav class="space-y-1">
+              <button data-admin-tab="bookmarks" onclick="switchAdminTab('bookmarks')" class="admin-nav nm-nav-row is-active nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center justify-between cursor-pointer">
+                <span class="nm-nav-label flex items-center gap-2">
+                  <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 4h14v16l-7-4-7 4V4z"/></svg></span>
+                  <span>书签管理表</span>
+                </span>
+                <span class="font-mono-num text-xs" style="color:var(--nm-text-3)">14</span>
+              </button>
+              <button onclick="showToast('分组与加密分享：支持 2 级拖拽排序与 unlisted 密码链接')" class="nm-nav-row nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center justify-between cursor-pointer">
+                <span class="nm-nav-label flex items-center gap-2">
+                  <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
+                  <span>分组与加密分享</span>
+                </span>
+                <span class="font-mono-num text-xs" style="color:var(--nm-text-3)">3</span>
+              </button>
+              <button onclick="showToast('标签管理：支持重命名、合并重复标签与清理孤立标签')" class="nm-nav-row nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center justify-between cursor-pointer">
+                <span class="nm-nav-label flex items-center gap-2">
+                  <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg></span>
+                  <span>标签管理</span>
+                </span>
+                <span class="font-mono-num text-xs" style="color:var(--nm-text-3)">5</span>
+              </button>
+              <button onclick="showToast('数据治理：含死链清单、URL 查重合并、导入导出与 30 天回收站')" class="nm-nav-row nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center justify-between cursor-pointer">
+                <span class="nm-nav-label flex items-center gap-2">
+                  <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></span>
+                  <span>数据治理与回收站</span>
+                </span>
+                <span class="font-mono-num text-xs" style="color:var(--nm-accent-ink)">2</span>
+              </button>
+            </nav>
+
+            <div class="mt-6 mb-2 px-2 text-xs" style="color:var(--nm-text-3)">系统设置</div>
+            <nav class="space-y-1">
+              <button data-admin-tab="site" onclick="switchAdminTab('site')" class="admin-nav nm-nav-row nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center gap-2 cursor-pointer">
+                <span class="nm-nav-label flex items-center gap-2">
+                  <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>
+                  <span>站点与访问</span>
+                </span>
+              </button>
+              <button data-admin-tab="system" onclick="switchAdminTab('system')" class="admin-nav nm-nav-row nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center gap-2 cursor-pointer">
+                <span class="nm-nav-label flex items-center gap-2">
+                  <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg></span>
+                  <span>引擎、网络与 AI</span>
+                </span>
+              </button>
+              <button onclick="showToast('首次启动支持 /setup 三步初始化向导与环境变量静默初始化')" class="nm-nav-row nm-focus w-full h-8 px-2 rounded-lg text-sm flex items-center gap-2 cursor-pointer">
+                <span class="nm-nav-label flex items-center gap-2">
+                  <span class="w-4 flex justify-center shrink-0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+                  <span>账号安全与备份</span>
+                </span>
+              </button>
+            </nav>
+          </div>
+        </div>
+
+        <div class="pt-4 mt-6" style="border-top:1px solid var(--nm-border)">
+          <button onclick="switchScreen('workspace')" class="nm-btn-secondary nm-focus w-full h-8 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-2 cursor-pointer">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="15 18 9 12 15 6"/></svg>
+            <span>返回前台工作台</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Admin Main Column -->
+      <div class="flex-1 flex flex-col min-w-0">
+        <!-- Admin Topbar -->
+        <header class="nm-topbar sticky top-0 z-20 h-14 px-6 flex items-center justify-between gap-4">
+          <div class="flex items-center gap-2 text-sm">
+            <span style="color:var(--nm-text-3)">管理控制台</span>
+            <span style="color:var(--nm-text-3)">/</span>
+            <span id="adminBreadcrumb" class="font-medium" style="color:var(--nm-text)">书签管理表</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <!-- Mobile Quick Admin Tab Switch -->
+            <div class="flex md:hidden items-center gap-1">
+              <button onclick="switchAdminTab('bookmarks')" class="nm-btn-secondary h-8 px-2.5 rounded-lg text-xs cursor-pointer">书签</button>
+              <button onclick="switchAdminTab('site')" class="nm-btn-secondary h-8 px-2.5 rounded-lg text-xs cursor-pointer">站点</button>
+              <button onclick="switchAdminTab('system')" class="nm-btn-secondary h-8 px-2.5 rounded-lg text-xs cursor-pointer">系统</button>
+            </div>
+            <button onclick="switchScreen('workspace')" class="nm-btn-ghost h-8 px-3 rounded-lg text-xs cursor-pointer hidden sm:inline-flex items-center gap-1.5">返回工作台</button>
+          </div>
+        </header>
+
+        <main class="p-6 max-w-[1440px] w-full mx-auto">
+          <!-- SUBVIEW A: BOOKMARKS TABLE MANAGER -->
+          <div id="admin-tab-bookmarks" class="space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 class="text-base font-medium" style="color:var(--nm-text)">书签管理表</h2>
+                <p class="text-xs mt-1" style="color:var(--nm-text-3)">支持多维筛选、行内切换可见性与批量治理操作</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button onclick="showToast('已导出全量 JSON 备份文件')" class="nm-btn-secondary h-8 px-3 rounded-lg text-xs font-medium cursor-pointer">导出</button>
+                <button onclick="showToast('支持上传 Chrome / Edge / Firefox 标准 HTML 书签文件')" class="nm-btn-secondary h-8 px-3 rounded-lg text-xs font-medium cursor-pointer">导入 HTML</button>
+                <button onclick="openDrawer()" class="nm-btn-primary h-8 px-3 rounded-lg text-xs font-medium cursor-pointer">+ 添加书签</button>
+              </div>
+            </div>
+
+            <!-- Filter Bar -->
+            <div class="flex flex-wrap items-center gap-3">
+              <input id="adminSearch" type="text" placeholder="筛选标题或网址" oninput="renderAdminTable()" class="h-9 px-3 rounded-lg outline-none text-sm w-64" style="background:var(--nm-surface);border:1px solid var(--nm-border);color:var(--nm-text)" />
+              <select id="adminGroupFilter" onchange="renderAdminTable()" class="h-9 px-3 rounded-lg outline-none text-xs" style="background:var(--nm-surface);border:1px solid var(--nm-border);color:var(--nm-text)">
+                <option value="all">全部分组</option>
+                <option value="homelab">Homelab 服务</option>
+                <option value="dev">开发与效率</option>
+                <option value="design">设计与参考</option>
+              </select>
+              <select id="adminVisFilter" onchange="renderAdminTable()" class="h-9 px-3 rounded-lg outline-none text-xs" style="background:var(--nm-surface);border:1px solid var(--nm-border);color:var(--nm-text)">
+                <option value="all">全部可见性</option>
+                <option value="public">仅公开</option>
+                <option value="private">仅私有</option>
+              </select>
+            </div>
+
+            <!-- Contextual Batch Action Bar (appears when rows selected) -->
+            <div id="adminBatchBar" class="hidden nm-panel rounded-xl px-4 h-12 flex items-center justify-between gap-4" style="border-color:var(--nm-accent)">
+              <span class="text-xs font-medium" style="color:var(--nm-text)">已选中 <span id="adminSelectedCount" class="font-mono-num" style="color:var(--nm-accent-ink)">0</span> 条书签</span>
+              <div class="flex items-center gap-2">
+                <button onclick="adminBatchAction('public')" class="nm-btn-secondary h-7 px-2.5 rounded-md text-xs cursor-pointer">设为公开</button>
+                <button onclick="adminBatchAction('private')" class="nm-btn-secondary h-7 px-2.5 rounded-md text-xs cursor-pointer">设为私有</button>
+                <button onclick="adminBatchAction('refetch')" class="nm-btn-secondary h-7 px-2.5 rounded-md text-xs cursor-pointer">重抓图标</button>
+                <button onclick="adminBatchAction('delete')" class="nm-btn-secondary h-7 px-2.5 rounded-md text-xs cursor-pointer" style="color:var(--nm-negative)">移入回收站</button>
+              </div>
+            </div>
+
+            <!-- Structured Data Table -->
+            <div class="nm-panel rounded-xl overflow-x-auto">
+              <table class="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr class="h-10 text-xs" style="border-bottom:1px solid var(--nm-border);color:var(--nm-text-3);background:var(--nm-sidebar)">
+                    <th class="w-10 px-4"><input id="adminSelectAll" type="checkbox" onchange="toggleAdminAll(this.checked)" style="accent-color:var(--nm-accent)" /></th>
+                    <th class="px-3 font-normal">书签与双链路网址</th>
+                    <th class="px-3 font-normal">分组</th>
+                    <th class="px-3 font-normal">可见性</th>
+                    <th class="px-3 font-normal">拨测状态</th>
+                    <th class="px-3 font-normal text-right">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="adminTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- SUBVIEW B: SITE IDENTITY & ACCESS SETTINGS -->
+          <div id="admin-tab-site" class="hidden max-w-3xl space-y-6">
+            <div>
+              <h2 class="text-base font-medium" style="color:var(--nm-text)">站点与访问设置</h2>
+              <p class="text-xs mt-1" style="color:var(--nm-text-3)">管理网站名称、Logo、访问根网址与匿名访客权限</p>
+            </div>
+
+            <!-- Site Identity Panel -->
+            <div class="nm-panel rounded-2xl p-6 space-y-5">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-xs mb-2" style="color:var(--nm-text-2)">网站名称</label>
+                  <input id="setSiteName" type="text" value="NaviMark" class="w-full h-9 px-3 rounded-lg outline-none text-sm" style="background:var(--nm-bg);border:1px solid var(--nm-border);color:var(--nm-text)" />
+                </div>
+                <div>
+                  <label class="block text-xs mb-2" style="color:var(--nm-text-2)">公开页副标题</label>
+                  <input id="setSiteSub" type="text" value="日常使用的开发文档、开源工具与设计参考" class="w-full h-9 px-3 rounded-lg outline-none text-sm" style="background:var(--nm-bg);border:1px solid var(--nm-border);color:var(--nm-text)" />
+                </div>
+              </div>
+
+              <div>
+                <div class="flex items-center justify-between text-xs mb-2">
+                  <label style="color:var(--nm-text-2)">站点根网址（Site URL）</label>
+                  <span style="color:var(--nm-text-3)">用于生成加密分享链接、OG 分享卡片与扩展配对</span>
+                </div>
+                <input id="setSiteUrl" type="text" value="https://nav.navimark.dev" class="w-full h-9 px-3 rounded-lg outline-none font-mono-num text-xs" style="background:var(--nm-bg);border:1px solid var(--nm-border);color:var(--nm-text)" />
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-xs mb-2" style="color:var(--nm-text-2)">站点 Logo 与 Favicon</label>
+                  <div class="h-14 px-3 rounded-lg flex items-center justify-between" style="background:var(--nm-bg);border:1px solid var(--nm-border)">
+                    <div class="flex items-center gap-3">
+                      <div class="nm-socket"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="color:var(--nm-accent-ink)"><path d="M5 4h14v16l-7-4-7 4V4z"/><line x1="9" y1="9" x2="15" y2="9"/></svg></div>
+                      <span class="text-xs" style="color:var(--nm-text-2)">默认矢量索引徽标</span>
+                    </div>
+                    <button onclick="showToast('支持上传 SVG / PNG / WebP 自定义 Logo')" class="nm-btn-secondary h-7 px-2.5 rounded-md text-xs cursor-pointer">更换</button>
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs mb-2" style="color:var(--nm-text-2)">页脚版权 / 备案号</label>
+                  <input type="text" value="© 2026 Alex · 沪ICP备2026000000号" class="w-full h-14 px-3 rounded-lg outline-none text-xs" style="background:var(--nm-bg);border:1px solid var(--nm-border);color:var(--nm-text)" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Access Mode Panel -->
+            <div class="nm-panel rounded-2xl p-6 space-y-4">
+              <div>
+                <div class="text-sm font-medium" style="color:var(--nm-text)">首页访问模式</div>
+                <div class="text-xs mt-1" style="color:var(--nm-text-3)">决定未登录访客打开站点根网址时看到的内容</div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" id="accessModeWrap">
+                <button onclick="setAccessMode('hybrid')" id="modeHybrid" class="p-4 rounded-xl text-left cursor-pointer" style="background:var(--nm-raised);border:1px solid var(--nm-accent)">
+                  <div class="text-sm font-medium" style="color:var(--nm-text)">公开 + 私有双态</div>
+                  <div class="text-xs mt-1 leading-relaxed" style="color:var(--nm-text-2)">匿名访客可见公开分组与书签，私有项与内网地址在接口层彻底脱敏</div>
+                </button>
+                <button onclick="setAccessMode('private')" id="modePrivate" class="p-4 rounded-xl text-left cursor-pointer" style="background:var(--nm-bg);border:1px solid var(--nm-border)">
+                  <div class="text-sm font-medium" style="color:var(--nm-text)">全站仅登录后可见</div>
+                  <div class="text-xs mt-1 leading-relaxed" style="color:var(--nm-text-2)">关闭公开主页，未登录访问直接重定向至登录页，仅保留单分组加密分享</div>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex justify-end">
+              <button onclick="saveSiteSettings()" class="nm-btn-primary h-9 px-5 rounded-lg text-xs font-medium cursor-pointer">保存站点设置</button>
+            </div>
+          </div>
+
+          <!-- SUBVIEW C: ENGINES, NETWORK & AI SETTINGS -->
+          <div id="admin-tab-system" class="hidden max-w-3xl space-y-6">
+            <div>
+              <h2 class="text-base font-medium" style="color:var(--nm-text)">搜索引擎、Homelab 探测与 AI 配置</h2>
+              <p class="text-xs mt-1" style="color:var(--nm-text-3)">所有密钥经 AES-256-GCM 加密存储于 SQLite，未配置 AI 时核心功能完全可用</p>
+            </div>
+
+            <!-- Homelab Network Probe -->
+            <div class="nm-panel rounded-2xl p-6 space-y-4">
+              <div class="text-sm font-medium" style="color:var(--nm-text)">Homelab 内外网自动探测</div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div class="sm:col-span-2">
+                  <label class="block text-xs mb-2" style="color:var(--nm-text-2)">内网探针地址（HTTPS 优先）</label>
+                  <input type="text" value="https://probe.lan.navimark.dev/ping" class="w-full h-9 px-3 rounded-lg outline-none font-mono-num text-xs" style="background:var(--nm-bg);border:1px solid var(--nm-border);color:var(--nm-text)" />
+                </div>
+                <div>
+                  <label class="block text-xs mb-2" style="color:var(--nm-text-2)">探测超时与拨测周期</label>
+                  <div class="h-9 px-3 rounded-lg flex items-center justify-between font-mono-num text-xs" style="background:var(--nm-bg);border:1px solid var(--nm-border);color:var(--nm-text)">
+                    <span>800 ms</span>
+                    <span style="color:var(--nm-text-3)">· 5 min</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- BYOK AI Settings -->
+            <div class="nm-panel rounded-2xl p-6 space-y-4">
+              <div class="flex items-center justify-between">
+                <div class="text-sm font-medium" style="color:var(--nm-text)">AI 引擎（BYOK · OpenAI 兼容协议）</div>
+                <button onclick="showToast('连通性测试通过：DeepSeek-V3 响应 320 ms')" class="nm-btn-secondary h-7 px-3 rounded-md text-xs cursor-pointer">测试连通性</button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label class="block text-xs mb-2" style="color:var(--nm-text-2)">API Base URL</label>
+                  <input type="text" value="https://api.deepseek.com/v1" class="w-full h-9 px-3 rounded-lg outline-none font-mono-num text-xs" style="background:var(--nm-bg);border:1px solid var(--nm-border);color:var(--nm-text)" />
+                </div>
+                <div>
+                  <label class="block text-xs mb-2" style="color:var(--nm-text-2)">API Key（已加密）</label>
+                  <input type="password" value="sk-demo-encrypted-key-value" class="w-full h-9 px-3 rounded-lg outline-none font-mono-num text-xs" style="background:var(--nm-bg);border:1px solid var(--nm-border);color:var(--nm-text)" />
+                </div>
+                <div>
+                  <label class="block text-xs mb-2" style="color:var(--nm-text-2)">摘要与分类模型</label>
+                  <input type="text" value="deepseek-chat" class="w-full h-9 px-3 rounded-lg outline-none font-mono-num text-xs" style="background:var(--nm-bg);border:1px solid var(--nm-border);color:var(--nm-text)" />
+                </div>
+                <div>
+                  <label class="block text-xs mb-2" style="color:var(--nm-text-2)">语义向量模型（sqlite-vec）</label>
+                  <input type="text" value="bge-m3 (本地 Ollama)" class="w-full h-9 px-3 rounded-lg outline-none font-mono-num text-xs" style="background:var(--nm-bg);border:1px solid var(--nm-border);color:var(--nm-text)" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Search Engines & Snapshot Backup -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div class="nm-panel rounded-2xl p-5 space-y-3">
+                <div class="text-sm font-medium" style="color:var(--nm-text)">聚合外部搜索引擎</div>
+                <div class="space-y-2 text-xs">
+                  <div class="h-8 px-3 rounded-lg flex items-center justify-between" style="background:var(--nm-bg);border:1px solid var(--nm-border)">
+                    <span class="flex items-center gap-2"><span class="nm-keycap">g</span><span>Google</span></span>
+                    <span style="color:var(--nm-accent-ink)">默认</span>
+                  </div>
+                  <div class="h-8 px-3 rounded-lg flex items-center justify-between" style="background:var(--nm-bg);border:1px solid var(--nm-border)">
+                    <span class="flex items-center gap-2"><span class="nm-keycap">gh</span><span>GitHub</span></span>
+                    <span style="color:var(--nm-text-3)">已启用</span>
+                  </div>
+                  <div class="h-8 px-3 rounded-lg flex items-center justify-between" style="background:var(--nm-bg);border:1px solid var(--nm-border)">
+                    <span class="flex items-center gap-2"><span class="nm-keycap">mdn</span><span>MDN Docs</span></span>
+                    <span style="color:var(--nm-text-3)">已启用</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="nm-panel rounded-2xl p-5 flex flex-col justify-between gap-4">
+                <div>
+                  <div class="text-sm font-medium" style="color:var(--nm-text)">数据库快照与扩展 Token</div>
+                  <div class="text-xs mt-1" style="color:var(--nm-text-3)">最近自动备份：今日 03:00 · 保留近 7 份</div>
+                </div>
+                <div class="flex flex-col gap-2">
+                  <button onclick="showToast('已生成并下载 navimark-20261125.db.gz 快照')" class="nm-btn-secondary h-8 px-3 rounded-lg text-xs font-medium cursor-pointer text-left">立即下载 SQLite 快照</button>
+                  <button onclick="showToast('已签发新的浏览器扩展专用 API Token（仅展示一次）')" class="nm-btn-secondary h-8 px-3 rounded-lg text-xs font-medium cursor-pointer text-left">签发浏览器扩展 API Token</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </section>
+
+    <!-- ==================== 5. CMD+K COMMAND PALETTE ==================== -->
+    <div id="cmdModal" class="hidden fixed inset-0 z-50 flex items-start justify-center pt-20 px-4" style="background:rgba(10,10,12,0.64)">
+      <div class="nm-panel nm-modal-in w-full max-w-2xl rounded-2xl overflow-hidden" style="box-shadow:var(--nm-shadow-float)">
+        <!-- Input Row -->
+        <div class="h-14 px-4 flex items-center gap-3" style="border-bottom:1px solid var(--nm-border)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--nm-text-3)" class="shrink-0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="cmdInput" type="text" placeholder="输入标题、拼音（如 qnh）、语义描述或 g 关键词" class="flex-1 bg-transparent outline-none text-sm" style="color:var(--nm-text)" />
+          <div class="p-0.5 rounded-lg flex items-center text-xs" style="background:var(--nm-bg);border:1px solid var(--nm-border)">
+            <button id="cmdModeKw" onclick="setSearchMode('kw')" class="h-6 px-2 rounded-md font-medium cursor-pointer" style="background:var(--nm-raised);color:var(--nm-text)">关键词</button>
+            <button id="cmdModeAi" onclick="setSearchMode('ai')" class="h-6 px-2 rounded-md font-medium cursor-pointer" style="color:var(--nm-text-3)">语义</button>
+          </div>
+          <button onclick="closeCmd()" class="nm-keycap cursor-pointer">Esc</button>
+        </div>
+
+        <!-- Results List (outer 16px, padding 8px -> inner row 8px nested radius) -->
+        <div id="cmdResults" class="max-h-[360px] overflow-y-auto p-2 space-y-1"></div>
+
+        <!-- Keyboard Footer -->
+        <div class="h-10 px-4 flex items-center justify-between text-xs" style="border-top:1px solid var(--nm-border);background:var(--nm-sidebar);color:var(--nm-text-3)">
+          <div class="flex items-center gap-4">
+            <span class="flex items-center gap-1.5"><span class="nm-keycap">↑↓</span><span>选择</span></span>
+            <span class="flex items-center gap-1.5"><span class="nm-keycap">↵</span><span>打开</span></span>
+            <span class="flex items-center gap-1.5"><span class="nm-keycap">⇧↵</span><span>备用链路</span></span>
+            <span class="flex items-center gap-1.5"><span class="nm-keycap">Tab</span><span>切换引擎</span></span>
+          </div>
+          <span id="activeEngineLabel" class="font-mono-num" style="color:var(--nm-text-2)">Google</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 6. ADD / EDIT BOOKMARK DRAWER ==================== -->
+    <div id="drawerBackdrop" class="hidden fixed inset-0 z-50 flex justify-end" style="background:rgba(10,10,12,0.56)">
+      <div class="nm-panel nm-modal-in w-full max-w-md h-full flex flex-col justify-between overflow-y-auto" style="border-left:1px solid var(--nm-border-strong);border-radius:0">
+        <div>
+          <div class="h-14 px-6 flex items-center justify-between sticky top-0 z-10" style="background:var(--nm-surface);border-bottom:1px solid var(--nm-border)">
+            <h3 class="text-sm font-medium" style="color:var(--nm-text)">添加或编辑书签</h3>
+            <button onclick="closeDrawer()" class="nm-btn-ghost w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer" aria-label="关闭">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+
+          <div class="p-6 space-y-5 text-sm">
+            <div>
+              <label class="block text-xs mb-2" style="color:var(--nm-text-2)">外网地址（WAN）</label>
+              <div class="flex gap-2">
+                <input id="dUrlWan" type="text" value="https://photos.navimark.dev" class="flex-1 h-9 px-3 rounded-lg outline-none font-mono-num text-xs" style="background:var(--nm-bg);border:1px solid var(--nm-border);color:var(--nm-text)" />
+                <button onclick="showToast('已抓取站点标题并将图标压缩为本地 WebP')" class="nm-btn-secondary h-9 px-3 rounded-lg text-xs font-medium cursor-pointer shrink-0">抓取信息</button>
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between text-xs mb-2">
+                <label style="color:var(--nm-text-2)">内网地址（LAN，可选）</label>
+                <span style="color:var(--nm-text-3)">公开页自动脱敏</span>
+              </div>
+              <input id="dUrlLan" type="text" value="http://192.168.1.10:2283" class="w-full h-9 px-3 rounded-lg outline-none font-mono-num text-xs" style="background:var(--nm-bg);border:1px solid var(--nm-border);color:var(--nm-text)" />
+            </div>
+
+            <!-- Quiet AI Fill Row -->
+            <div class="p-3 rounded-xl flex items-center justify-between gap-3" style="background:var(--nm-raised);border:1px solid var(--nm-border)">
+              <div>
+                <div class="text-xs font-medium" style="color:var(--nm-text)">自动生成摘要与分类</div>
+                <div class="text-xs mt-0.5" style="color:var(--nm-text-3)">调用已配置的 BYOK 模型提取正文</div>
+              </div>
+              <button onclick="simulateAiFill()" id="aiFillBtn" class="nm-btn-secondary h-8 px-3 rounded-lg text-xs font-medium cursor-pointer shrink-0">生成建议</button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs mb-2" style="color:var(--nm-text-2)">标题</label>
+                <input id="dTitle" type="text" value="Immich 私有相册" class="w-full h-9 px-3 rounded-lg outline-none text-sm" style="background:var(--nm-bg);border:1px solid var(--nm-border);color:var(--nm-text)" />
+              </div>
+              <div>
+                <label class="block text-xs mb-2" style="color:var(--nm-text-2)">所属分组</label>
+                <select id="dGroup" class="w-full h-9 px-3 rounded-lg outline-none text-sm" style="background:var(--nm-bg);border:1px solid var(--nm-border);color:var(--nm-text)">
+                  <option>Homelab 服务（私有）</option>
+                  <option>开发与效率（公开）</option>
+                  <option>设计与参考（公开）</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs mb-2" style="color:var(--nm-text-2)">简介或摘要</label>
+              <textarea id="dDesc" rows="3" class="w-full p-3 rounded-lg outline-none text-sm leading-relaxed" style="background:var(--nm-bg);border:1px solid var(--nm-border);color:var(--nm-text)">开源自托管照片与视频备份服务，支持手机端自动同步与本地人脸检索</textarea>
+            </div>
+
+            <div>
+              <label class="block text-xs mb-2" style="color:var(--nm-text-2)">可见性</label>
+              <div class="grid grid-cols-3 gap-2 text-xs">
+                <button class="h-9 rounded-lg font-medium cursor-pointer" style="background:var(--nm-raised);color:var(--nm-text);border:1px solid var(--nm-accent)">仅自己可见</button>
+                <button class="h-9 rounded-lg cursor-pointer" style="background:var(--nm-bg);color:var(--nm-text-2);border:1px solid var(--nm-border)">跟随分组</button>
+                <button class="h-9 rounded-lg cursor-pointer" style="background:var(--nm-bg);color:var(--nm-text-2);border:1px solid var(--nm-border)">公开展示</button>
+              </div>
+            </div>
+
+            <div class="p-4 rounded-xl space-y-3" style="background:var(--nm-bg);border:1px solid var(--nm-border)">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="text-xs font-medium" style="color:var(--nm-text)">定时健康状态拨测</div>
+                  <div class="text-xs mt-0.5" style="color:var(--nm-text-3)">每 5 分钟记录一次连通状态与延迟</div>
+                </div>
+                <input type="checkbox" checked class="w-4 h-4" style="accent-color:var(--nm-accent)" />
+              </div>
+              <div class="flex items-center gap-4 text-xs" style="color:var(--nm-text-2)">
+                <label class="flex items-center gap-1.5"><input type="radio" name="hc" checked style="accent-color:var(--nm-accent)" /> HTTP</label>
+                <label class="flex items-center gap-1.5"><input type="radio" name="hc" style="accent-color:var(--nm-accent)" /> TCP 端口</label>
+                <label class="flex items-center gap-1.5 ml-auto"><input type="checkbox" checked style="accent-color:var(--nm-accent)" /> 忽略自签证书</label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="h-16 px-6 flex items-center justify-end gap-2 sticky bottom-0" style="background:var(--nm-surface);border-top:1px solid var(--nm-border)">
+          <button onclick="closeDrawer()" class="nm-btn-secondary h-9 px-4 rounded-lg text-xs font-medium cursor-pointer">取消</button>
+          <button onclick="closeDrawer();showToast('书签已保存')" class="nm-btn-primary h-9 px-5 rounded-lg text-xs font-medium cursor-pointer">保存修改</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quiet Toast -->
+    <div id="toast" class="hidden fixed bottom-6 right-6 z-50 h-10 px-4 rounded-lg text-xs font-medium flex items-center gap-2" style="background:var(--nm-cta-bg);color:var(--nm-cta-text);box-shadow:var(--nm-shadow-float)">
+      <span id="toastText"></span>
+    </div>
+  </div>
+
+  <script>
+    const ICONS = {
+      server: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="1.5"/><rect x="2" y="14" width="20" height="7" rx="1.5"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg>`,
+      box: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`,
+      play: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>`,
+      image: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>`,
+      download: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+      layers: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>`,
+      git: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>`,
+      terminal: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`,
+      database: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>`,
+      cloud: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`,
+      pen: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19 7-7 3 3-7 7-3-3z"/><path d="m18 13-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>`,
+      cpu: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/></svg>`,
+      grid: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>`,
+      tv: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="15" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>`
+    };
+
+    const GROUPS = [
+      { id: 'homelab', idx: '01', name: 'Homelab 服务', visibility: 'private', desc: '家庭 NAS、虚拟化与自托管容器入口' },
+      { id: 'dev', idx: '02', name: '开发与效率', visibility: 'public', desc: '工程文档、代码托管与部署控制台' },
+      { id: 'design', idx: '03', name: '设计与参考', visibility: 'public', desc: '图标库、大模型平台与界面组件参考' }
+    ];
+
+    const BOOKMARKS = [
+      { id: 1, group: 'homelab', subgroup: 'infra', title: '群晖 DSM', pinyin: 'qunhui qnh nas dsm', wan: 'nas.navimark.dev', lan: '192.168.1.10:5000', desc: '主力 NAS 文件存储、Docker 容器与定时快照管理', tags: ['自托管'], pinned: true, visibility: 'private', health: 'up', latency: 8, icon: 'server' },
+      { id: 2, group: 'homelab', subgroup: 'infra', title: 'Proxmox VE', pinyin: 'proxmox pve xunihua', wan: 'pve.navimark.dev', lan: '192.168.1.2:8006', desc: '软路由与多节点 Linux 虚拟机宿主机控制台', tags: ['自托管'], pinned: true, visibility: 'private', health: 'up', latency: 11, icon: 'box' },
+      { id: 3, group: 'homelab', subgroup: 'media', title: 'Jellyfin 影音库', pinyin: 'jellyfin dianying yingyin', wan: 'media.navimark.dev', lan: '192.168.1.10:8096', desc: '私有电影与剧集媒体服务器，支持本地硬件转码', tags: ['自托管', '影音'], pinned: false, visibility: 'private', health: 'up', latency: 15, icon: 'play' },
+      { id: 4, group: 'homelab', subgroup: 'media', title: 'Immich 相册', pinyin: 'immich xiangce zhaopian', wan: 'photos.navimark.dev', lan: '192.168.1.10:2283', desc: '自托管照片与视频备份，支持手机端自动同步', tags: ['自托管', 'AI'], pinned: true, visibility: 'private', health: 'up', latency: 19, icon: 'image' },
+      { id: 5, group: 'homelab', subgroup: 'media', title: 'qBittorrent', pinyin: 'qbittorrent xiazai bt dianying', wan: 'qb.navimark.dev', lan: '192.168.1.10:8085', desc: '局域网下载任务与做种队列管理面板', tags: ['自托管', '影音'], pinned: false, visibility: 'private', health: 'degraded', latency: 840, icon: 'download' },
+      { id: 6, group: 'homelab', subgroup: 'infra', title: 'Portainer', pinyin: 'portainer docker rongqi', wan: 'docker.navimark.dev', lan: '192.168.1.10:9443', desc: 'Docker Compose 编排与容器运行日志检查', tags: ['自托管', '开源'], pinned: false, visibility: 'private', health: 'down', latency: null, icon: 'layers' },
+
+      { id: 7, group: 'dev', subgroup: 'platform', title: 'GitHub', pinyin: 'github daima kaiyuan', wan: 'github.com', lan: '', desc: '代码仓库托管、Pull Request 评审与 Actions 构建', tags: ['开源'], pinned: true, visibility: 'public', health: null, icon: 'git' },
+      { id: 8, group: 'dev', subgroup: 'backend', title: 'Hono 文档', pinyin: 'hono api houduan', wan: 'hono.dev', lan: '', desc: '轻量多运行时 TypeScript Web 框架与路由手册', tags: ['开源'], pinned: false, visibility: 'public', health: null, icon: 'terminal' },
+      { id: 9, group: 'dev', subgroup: 'backend', title: 'Drizzle ORM', pinyin: 'drizzle sql sqlite orm', wan: 'orm.drizzle.team', lan: '', desc: 'SQLite 与 PostgreSQL 类型安全数据库迁移工具', tags: ['开源'], pinned: false, visibility: 'public', health: null, icon: 'database' },
+      { id: 10, group: 'dev', subgroup: 'platform', title: 'Cloudflare', pinyin: 'cloudflare cf dns yuming', wan: 'dash.cloudflare.com', lan: '', desc: '域名解析、Tunnel 内网穿透与边缘缓存配置', tags: ['开发'], pinned: true, visibility: 'public', health: null, icon: 'cloud' },
+
+      { id: 11, group: 'design', title: 'Lucide Icons', pinyin: 'lucide tubiao svg icon', wan: 'lucide.dev', lan: '', desc: '1500 余枚统一 1.5px 线宽的开源矢量 SVG 图标集', tags: ['设计', '开源'], pinned: false, visibility: 'public', health: null, icon: 'pen' },
+      { id: 12, group: 'design', title: 'DeepSeek API', pinyin: 'deepseek ai moxing', wan: 'platform.deepseek.com', lan: '', desc: '兼容 OpenAI 协议的模型推理与用量控制台', tags: ['AI'], pinned: true, visibility: 'public', health: null, icon: 'cpu' },
+      { id: 13, group: 'design', title: 'shadcn/ui', pinyin: 'shadcn ui zujian tailwind', wan: 'ui.shadcn.com', lan: '', desc: '基于 Radix Primitives 的可定制无障碍组件源码', tags: ['设计', '开源'], pinned: false, visibility: 'public', health: null, icon: 'grid' },
+      { id: 14, group: 'design', title: 'Bilibili', pinyin: 'bilibili blbl bz shipin', wan: 'bilibili.com', lan: '', desc: '技术公开课、硬件评测与自托管折腾教程', tags: ['影音'], pinned: false, visibility: 'public', health: null, icon: 'tv' }
+    ];
+
+    const ENGINES = [
+      { name: 'Google', key: 'g', label: '使用 Google 搜索' },
+      { name: 'GitHub', key: 'gh', label: '在 GitHub 搜索代码' },
+      { name: 'MDN', key: 'mdn', label: '在 MDN 查前端文档' },
+      { name: 'Bilibili', key: 'b', label: '在 B 站搜索视频' }
+    ];
+
+    const state = {
+      screen: 'workspace',
+      isLoggedIn: true,
+      theme: 'dark',
+      netMode: 'lan',
+      viewMode: 'card',
+      activeGroup: 'all',
+      activeTag: null,
+      searchMode: 'kw',
+      engineIdx: 0
+    };
+
+    function visibleBookmarks() {
+      return state.isLoggedIn ? BOOKMARKS : BOOKMARKS.filter(b => b.visibility === 'public');
+    }
+
+    function displayUrl(b) {
+      if (!state.isLoggedIn) return b.wan;
+      if (state.netMode === 'lan' && b.lan) return b.lan;
+      return b.wan || b.lan;
+    }
+
+    function healthInlineHtml(b) {
+      if (!b.health) return '';
+      if (b.health === 'up') {
+        return `<span title="服务在线 · ${b.latency} ms" class="font-mono-num text-xs flex items-center gap-1.5" style="color:var(--nm-text-3)"><span class="w-1.5 h-1.5 rounded-full" style="background:var(--nm-positive)"></span><span>${b.latency} ms</span></span>`;
+      }
+      if (b.health === 'degraded') {
+        return `<span title="响应偏慢 · ${b.latency} ms" class="font-mono-num text-xs flex items-center gap-1.5" style="color:var(--nm-warning)"><span class="w-1.5 h-1.5 rounded-full" style="background:var(--nm-warning)"></span><span>${b.latency} ms</span></span>`;
+      }
+      return `<span title="服务离线" class="font-mono-num text-xs flex items-center gap-1.5" style="color:var(--nm-negative)"><span class="w-1.5 h-1.5 rounded-full" style="background:var(--nm-negative)"></span><span>离线</span></span>`;
+    }
+
+    function trackCardPointer(e) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      e.currentTarget.style.setProperty('--mx', `${(e.clientX - rect.left).toFixed(0)}px`);
+      e.currentTarget.style.setProperty('--my', `${(e.clientY - rect.top).toFixed(0)}px`);
+    }
+
+    function renderBookmarkCard(b, idx = 0, animMode = 'enter') {
+      const authed = state.isLoggedIn;
+      const url = displayUrl(b);
+      const isLanActive = authed && state.netMode === 'lan' && b.lan;
+      const svgIcon = ICONS[b.icon] || ICONS.grid;
+      const enterCls = animMode === 'enter' ? 'nm-card-enter' : '';
+      const routeCls = authed && animMode === 'route' && b.lan ? 'nm-route-flash' : '';
+      const delayStyle = animMode === 'enter' ? `style="--enter-delay:${Math.min(idx, 7) * 32}ms"` : '';
+
+      if (state.viewMode === 'compact') {
+        return `
+          <div onmousemove="trackCardPointer(event)" ${delayStyle} onclick="showToast('打开 ${b.title} · ${url}')" class="nm-card nm-ws-card ${enterCls} ${routeCls} rounded-xl p-3 flex flex-col items-start gap-3 cursor-pointer relative">
+            <div class="w-full flex items-center justify-between">
+              <div class="nm-socket">${svgIcon}</div>
+              ${authed && b.health ? `<span class="w-1.5 h-1.5 rounded-full" style="background:${b.health==='up'?'var(--nm-positive)':b.health==='degraded'?'var(--nm-warning)':'var(--nm-negative)'}"></span>` : ''}
+            </div>
+            <div class="w-full min-w-0">
+              <div class="text-sm font-medium truncate" style="color:var(--nm-text)">${b.title}</div>
+              <div class="nm-route-url font-mono-num text-xs truncate mt-0.5" style="color:var(--nm-text-3)">${isLanActive ? 'LAN' : b.wan}</div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (state.viewMode === 'list') {
+        return `
+          <div onmousemove="trackCardPointer(event)" ${delayStyle} onclick="showToast('打开 ${b.title} · ${url}')" class="nm-card nm-ws-card ${enterCls} ${routeCls} rounded-lg h-12 px-4 flex items-center justify-between gap-4 cursor-pointer">
+            <div class="flex items-center gap-3 min-w-0 flex-1">
+              <span class="w-4 flex justify-center shrink-0" style="color:var(--nm-text-3)">${svgIcon}</span>
+              <span class="text-sm font-medium truncate w-36 shrink-0" style="color:var(--nm-text)">${b.title}</span>
+              <span class="text-xs truncate hidden sm:inline" style="color:var(--nm-text-2)">${b.desc}</span>
+            </div>
+            <div class="flex items-center gap-4 shrink-0">
+              <span class="nm-route-url font-mono-num text-xs hidden lg:inline" style="color:var(--nm-text-3)">${isLanActive ? 'LAN · ' : ''}${url}</span>
+              ${authed ? healthInlineHtml(b) : ''}
+              ${authed ? `<button onclick="event.stopPropagation();openDrawer()" class="nm-btn-ghost h-7 px-2 rounded text-xs cursor-pointer">编辑</button>` : ''}
+            </div>
+          </div>
+        `;
+      }
+
+      // Standard Index Card: 12px radius, 16px padding, nested 8px icon socket
+      return `
+        <div onmousemove="trackCardPointer(event)" ${delayStyle} onclick="showToast('打开 ${b.title} · ${url}')" class="nm-card nm-ws-card ${enterCls} ${routeCls} rounded-xl p-4 flex flex-col justify-between gap-3 cursor-pointer">
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="nm-socket">${svgIcon}</div>
+              <div class="min-w-0">
+                <div class="text-sm font-medium truncate" style="color:var(--nm-text)">${b.title}</div>
+                <div class="nm-route-url font-mono-num text-xs truncate mt-0.5 flex items-center gap-1.5" style="color:var(--nm-text-3)">
+                  ${isLanActive ? `<span style="color:var(--nm-accent-ink)">LAN</span><span>·</span>` : ''}
+                  <span class="truncate">${url}</span>
+                </div>
+              </div>
+            </div>
+            <div class="shrink-0 pt-0.5">${authed ? healthInlineHtml(b) : ''}</div>
+          </div>
+
+          <p class="text-xs leading-relaxed line-clamp-2" style="color:var(--nm-text-2)">${b.desc}</p>
+
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <div class="flex items-center gap-2 text-xs font-mono-num" style="color:var(--nm-text-3)">
+              ${b.tags.map(t => `<span>#${t}</span>`).join('')}
+            </div>
+            ${authed ? `
+              <div class="card-actions flex items-center gap-1">
+                ${b.lan ? `<button onclick="event.stopPropagation();showToast('备用链路打开：${state.netMode==='lan'?b.wan:b.lan}')" title="用备用链路打开" class="nm-btn-ghost w-7 h-7 rounded-md flex items-center justify-center cursor-pointer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg></button>` : ''}
+                <button onclick="event.stopPropagation();openDrawer()" title="编辑书签" class="nm-btn-ghost w-7 h-7 rounded-md flex items-center justify-center cursor-pointer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></button>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderWorkspace(animMode = 'enter') {
+      const authed = state.isLoggedIn;
+      const pool = visibleBookmarks();
+      const pinned = pool.filter(b => b.pinned);
+
+      // Update Sidebar Dynamic Counters
+      document.getElementById('brandTotalCount').textContent = `${pool.length} 项`;
+      document.getElementById('navAllCount').textContent = String(pool.length);
+      document.getElementById('navPinnedCount').textContent = String(pinned.length);
+
+      const showPinned = state.activeGroup === 'all' && !state.activeTag && pinned.length > 0;
+      document.getElementById('pinnedSection').classList.toggle('hidden', !showPinned);
+
+      document.getElementById('pinnedGrid').innerHTML = pinned.map((b, i) => {
+        const url = displayUrl(b);
+        const enterCls = animMode === 'enter' ? 'nm-card-enter' : '';
+        const routeCls = authed && animMode === 'route' && b.lan ? 'nm-route-flash' : '';
+        const delayStyle = animMode === 'enter' ? `style="--enter-delay:${i * 28}ms"` : '';
+        return `
+          <div onmousemove="trackCardPointer(event)" ${delayStyle} onclick="showToast('置顶打开：${b.title} · ${url}')" class="nm-card nm-ws-card ${enterCls} ${routeCls} rounded-xl p-3 flex items-center gap-3 cursor-pointer">
+            <div class="nm-socket">${ICONS[b.icon]}</div>
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-medium truncate" style="color:var(--nm-text)">${b.title}</div>
+              <div class="nm-route-url font-mono-num text-xs truncate mt-0.5" style="color:var(--nm-text-3)">
+                ${authed && b.health === 'up' ? `${b.latency} ms` : url}
+              </div>
+            </div>
+            <span class="nm-keycap hidden xl:inline-flex">${i + 1}</span>
+          </div>
+        `;
+      }).join('');
+
+      const gridClass = state.viewMode === 'compact'
+        ? 'grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3'
+        : state.viewMode === 'list'
+          ? 'flex flex-col gap-2'
+          : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4';
+
+      const [activeBaseGroup, activeSubgroup] = state.activeGroup.split(':');
+      let targetGroups = authed ? GROUPS : GROUPS.filter(g => g.visibility === 'public');
+      if (['homelab', 'dev', 'design'].includes(activeBaseGroup)) {
+        targetGroups = targetGroups.filter(g => g.id === activeBaseGroup);
+      }
+
+      let cardCounter = 0;
+      const html = targetGroups.map((g, gIdx) => {
+        let items = pool.filter(b => b.group === g.id);
+        if (activeSubgroup) items = items.filter(b => b.subgroup === activeSubgroup);
+        if (state.activeGroup === 'pinned') items = items.filter(b => b.pinned);
+        if (state.activeTag) items = items.filter(b => b.tags.includes(state.activeTag));
+        if (!items.length) return '';
+
+        const displayIdx = authed ? g.idx : `0${gIdx + 1}`;
+        const metaLine = authed
+          ? `${g.visibility === 'private' ? '私有' : '公开'} · ${g.desc}`
+          : g.desc;
+
+        return `
+          <div class="space-y-4">
+            <div class="flex items-baseline justify-between gap-4">
+              <div class="flex items-baseline gap-3">
+                <span class="font-mono-num text-xs" style="color:var(--nm-text-3)">${displayIdx}</span>
+                <h3 class="text-sm font-medium" style="color:var(--nm-text)">${g.name}</h3>
+                <span class="text-xs" style="color:var(--nm-text-3)">${metaLine}</span>
+              </div>
+              ${authed ? `<button onclick="openDrawer()" class="nm-btn-ghost h-7 px-2 rounded text-xs cursor-pointer shrink-0">+ 添加</button>` : ''}
+            </div>
+            <div class="${gridClass}">
+              ${items.map(b => renderBookmarkCard(b, cardCounter++, animMode)).join('')}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('groupsStream').innerHTML = html || `<div class="nm-panel rounded-xl p-12 text-center text-sm" style="color:var(--nm-text-3)">当前筛选条件下暂无书签</div>`;
+    }
+
+    // ===== Sidebar Smooth Gliding Indicator & Accordion Helpers =====
+    function syncNavIndicator(containerId, indicatorId, activeEl, instant = false) {
+      const container = document.getElementById(containerId);
+      const indicator = document.getElementById(indicatorId);
+      if (!container || !indicator || !activeEl) return;
+      const cRect = container.getBoundingClientRect();
+      const aRect = activeEl.getBoundingClientRect();
+      if (!cRect.height || !aRect.height) return;
+      const top = aRect.top - cRect.top;
+      if (instant) indicator.style.transition = 'none';
+      indicator.style.transform = `translateY(${top.toFixed(1)}px)`;
+      indicator.style.height = `${aRect.height.toFixed(1)}px`;
+      indicator.style.opacity = '1';
+      if (instant) {
+        indicator.offsetHeight;
+        indicator.style.transition = '';
+      }
+    }
+
+    function syncWorkspaceIndicator(instant = false) {
+      const activeBtn = document.querySelector('#wsNavContainer .nav-item.is-active');
+      syncNavIndicator('wsNavContainer', 'wsNavIndicator', activeBtn, instant);
+    }
+
+    function syncAdminIndicator(instant = false) {
+      const activeBtn = document.querySelector('#adminNavContainer .admin-nav.is-active');
+      syncNavIndicator('adminNavContainer', 'adminNavIndicator', activeBtn, instant);
+    }
+
+    function toggleSubgroup(groupId, forceOpen) {
+      const wrap = document.getElementById('sub-' + groupId);
+      const chev = document.getElementById('chev-' + groupId);
+      if (!wrap || !chev) return;
+      const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : !wrap.classList.contains('is-open');
+      wrap.classList.toggle('is-open', shouldOpen);
+      chev.classList.toggle('is-open', shouldOpen);
+      // Re-sync gliding indicator as accordion animates
+      requestAnimationFrame(() => syncWorkspaceIndicator());
+      setTimeout(() => syncWorkspaceIndicator(), 130);
+      setTimeout(() => syncWorkspaceIndicator(), 260);
+    }
+
+    function setActiveNavItem(groupKey) {
+      const btn = document.querySelector(`#wsNavContainer .nav-item[data-group="${groupKey}"]`);
+      if (!btn) return;
+      document.querySelectorAll('#wsNavContainer .nav-item').forEach(n => n.classList.remove('is-active'));
+      btn.classList.add('is-active');
+      const [base] = groupKey.split(':');
+      if (document.getElementById('sub-' + base)) {
+        toggleSubgroup(base, true);
+      }
+      requestAnimationFrame(() => syncWorkspaceIndicator());
+    }
+
+    function setAuthState(loggedIn) {
+      state.isLoggedIn = loggedIn;
+      const ownerBtn = document.getElementById('authOwnerBtn');
+      const guestBtn = document.getElementById('authGuestBtn');
+      ownerBtn.className = loggedIn
+        ? 'h-6 px-2 rounded text-[11px] font-medium cursor-pointer bg-[var(--card)] text-[var(--foreground)]'
+        : 'h-6 px-2 rounded text-[11px] font-medium cursor-pointer text-[var(--muted-foreground)]';
+      guestBtn.className = !loggedIn
+        ? 'h-6 px-2 rounded text-[11px] font-medium cursor-pointer bg-[var(--card)] text-[var(--foreground)]'
+        : 'h-6 px-2 rounded text-[11px] font-medium cursor-pointer text-[var(--muted-foreground)]';
+
+      document.querySelectorAll('[data-auth-only]').forEach(el => el.classList.toggle('hidden', !loggedIn));
+      document.querySelectorAll('[data-guest-only]').forEach(el => el.classList.toggle('hidden', loggedIn));
+      document.getElementById('searchPlaceholderText').textContent = loggedIn ? '搜索书签、拼音或外部引擎' : '搜索公开书签或外部引擎';
+
+      if (!loggedIn) {
+        const [base] = state.activeGroup.split(':');
+        if (['homelab', 'inbox', 'share'].includes(base)) {
+          state.activeGroup = 'all';
+          document.getElementById('activeGroupHeading').textContent = '全部书签';
+          setActiveNavItem('all');
+        }
+        if (state.activeTag === '自托管') {
+          state.activeTag = null;
+          document.getElementById('activeFilterBadge').classList.add('hidden');
+          document.querySelectorAll('.tag-chip').forEach(c => c.classList.remove('is-active'));
+        }
+        if (state.screen === 'admin') switchScreen('workspace');
+      }
+
+      if (state.screen !== 'workspace') {
+        switchScreen('workspace');
+      } else {
+        renderWorkspace('enter');
+      }
+      requestAnimationFrame(() => syncWorkspaceIndicator());
+      showToast(loggedIn ? '已登录管理员：显示私有分类、Homelab 仪表条与内网链路' : '未登录访客态：同一主页仅展示公开分类与公开书签');
+    }
+
+    function switchScreen(screen) {
+      if (screen === 'admin' && !state.isLoggedIn) {
+        setAuthState(true);
+      }
+      state.screen = screen;
+      ['workspace', 'admin', 'extension', 'mobile'].forEach(s => {
+        document.getElementById('screen-' + s).classList.toggle('hidden', s !== screen);
+      });
+      document.querySelectorAll('.screen-tab').forEach(btn => {
+        const active = btn.dataset.screen === screen;
+        btn.className = active
+          ? 'screen-tab h-7 px-3 rounded-md font-medium cursor-pointer bg-[var(--foreground)] text-[var(--background)]'
+          : 'screen-tab h-7 px-3 rounded-md font-medium cursor-pointer text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+      });
+      if (screen === 'admin') {
+        renderAdminTable();
+        requestAnimationFrame(() => syncAdminIndicator(true));
+      }
+      if (screen === 'workspace') {
+        renderWorkspace('enter');
+        requestAnimationFrame(() => syncWorkspaceIndicator(true));
+      }
+    }
+
+    // ===== Admin Console Logic =====
+    const adminSelected = new Set();
+
+    function switchAdminTab(tab) {
+      ['bookmarks', 'site', 'system'].forEach(t => {
+        document.getElementById('admin-tab-' + t).classList.toggle('hidden', t !== tab);
+      });
+      const titles = { bookmarks: '书签管理表', site: '站点与访问', system: '引擎、网络与 AI' };
+      document.getElementById('adminBreadcrumb').textContent = titles[tab] || '管理控制台';
+      document.querySelectorAll('.admin-nav').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.adminTab === tab);
+      });
+      requestAnimationFrame(() => syncAdminIndicator());
+    }
+
+    function renderAdminTable() {
+      const q = (document.getElementById('adminSearch')?.value || '').trim().toLowerCase();
+      const gFilter = document.getElementById('adminGroupFilter')?.value || 'all';
+      const vFilter = document.getElementById('adminVisFilter')?.value || 'all';
+
+      const rows = BOOKMARKS.filter(b => {
+        if (gFilter !== 'all' && b.group !== gFilter) return false;
+        if (vFilter !== 'all' && b.visibility !== vFilter) return false;
+        if (q && !`${b.title} ${b.wan} ${b.lan} ${b.pinyin}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const gMap = Object.fromEntries(GROUPS.map(g => [g.id, g.name]));
+      const tbody = document.getElementById('adminTableBody');
+      if (!tbody) return;
+
+      tbody.innerHTML = rows.map(b => `
+        <tr class="h-14 transition-colors" style="border-bottom:1px solid var(--nm-border);background:${adminSelected.has(b.id)?'var(--nm-raised)':'transparent'}">
+          <td class="px-4"><input type="checkbox" ${adminSelected.has(b.id)?'checked':''} onchange="toggleAdminSelect(${b.id}, this.checked)" style="accent-color:var(--nm-accent)" /></td>
+          <td class="px-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="nm-socket">${ICONS[b.icon]}</div>
+              <div class="min-w-0">
+                <div class="text-sm font-medium truncate" style="color:var(--nm-text)">${b.title}</div>
+                <div class="font-mono-num text-xs truncate" style="color:var(--nm-text-3)">${b.wan}${b.lan ? ` · LAN ${b.lan}` : ''}</div>
+              </div>
+            </div>
+          </td>
+          <td class="px-3 text-xs" style="color:var(--nm-text-2)">${gMap[b.group] || b.group}</td>
+          <td class="px-3">
+            <button onclick="toggleRowVis(${b.id})" class="h-6 px-2 rounded text-xs cursor-pointer" style="background:var(--nm-raised);border:1px solid var(--nm-border);color:${b.visibility==='public'?'var(--nm-text)':'var(--nm-text-3)'}">
+              ${b.visibility === 'public' ? '公开' : '私有'}
+            </button>
+          </td>
+          <td class="px-3">${healthInlineHtml(b) || '<span class="font-mono-num text-xs" style="color:var(--nm-text-3)">—</span>'}</td>
+          <td class="px-3 text-right">
+            <button onclick="openDrawer()" class="nm-btn-ghost h-7 px-2.5 rounded text-xs cursor-pointer">编辑</button>
+          </td>
+        </tr>
+      `).join('');
+
+      updateAdminBatchBar();
+    }
+
+    function toggleAdminSelect(id, checked) {
+      if (checked) adminSelected.add(id); else adminSelected.delete(id);
+      renderAdminTable();
+    }
+    function toggleAdminAll(checked) {
+      adminSelected.clear();
+      if (checked) BOOKMARKS.forEach(b => adminSelected.add(b.id));
+      renderAdminTable();
+    }
+    function updateAdminBatchBar() {
+      const bar = document.getElementById('adminBatchBar');
+      const cnt = document.getElementById('adminSelectedCount');
+      if (!bar) return;
+      cnt.textContent = adminSelected.size;
+      bar.classList.toggle('hidden', adminSelected.size === 0);
+    }
+    function toggleRowVis(id) {
+      const item = BOOKMARKS.find(b => b.id === id);
+      if (!item) return;
+      item.visibility = item.visibility === 'public' ? 'private' : 'public';
+      renderAdminTable();
+      renderWorkspace();
+      showToast(`已将「${item.title}」设为${item.visibility === 'public' ? '公开' : '私有'}`);
+    }
+    function adminBatchAction(type) {
+      const count = adminSelected.size;
+      if (!count) return;
+      if (type === 'public' || type === 'private') {
+        BOOKMARKS.forEach(b => { if (adminSelected.has(b.id)) b.visibility = type; });
+        showToast(`已批量将 ${count} 条书签设为${type === 'public' ? '公开' : '私有'}`);
+      } else if (type === 'refetch') {
+        showToast(`已加入队列：重新抓取 ${count} 条书签的标题与本地图标`);
+      } else if (type === 'delete') {
+        showToast(`已将 ${count} 条书签移入 30 天回收站`);
+      }
+      adminSelected.clear();
+      const allBox = document.getElementById('adminSelectAll');
+      if (allBox) allBox.checked = false;
+      renderAdminTable();
+      renderWorkspace('none');
+    }
+    function setAccessMode(mode) {
+      const h = document.getElementById('modeHybrid');
+      const p = document.getElementById('modePrivate');
+      if (mode === 'hybrid') {
+        h.style.cssText = 'background:var(--nm-raised);border:1px solid var(--nm-accent)';
+        p.style.cssText = 'background:var(--nm-bg);border:1px solid var(--nm-border)';
+      } else {
+        p.style.cssText = 'background:var(--nm-raised);border:1px solid var(--nm-accent)';
+        h.style.cssText = 'background:var(--nm-bg);border:1px solid var(--nm-border)';
+      }
+      showToast(mode === 'hybrid' ? '已选择：公开 + 私有双态模式' : '已选择：全站仅登录后可见');
+    }
+    function saveSiteSettings() {
+      const name = document.getElementById('setSiteName').value.trim() || 'NaviMark';
+      showToast(`站点设置已保存：网站名称「${name}」已生效`);
+    }
+
+    function setTheme(theme) {
+      state.theme = theme;
+      document.getElementById('nmCanvas').setAttribute('data-nm-theme', theme);
+      document.querySelectorAll('.theme-btn').forEach(btn => {
+        const active = btn.dataset.theme === theme;
+        btn.className = active
+          ? 'theme-btn h-6 px-2.5 rounded-md font-medium cursor-pointer bg-[var(--card)] text-[var(--foreground)]'
+          : 'theme-btn h-6 px-2.5 rounded-md font-medium cursor-pointer text-[var(--muted-foreground)]';
+      });
+    }
+
+    function setNetMode(mode) {
+      state.netMode = mode;
+      const lan = document.getElementById('btnLan');
+      const wan = document.getElementById('btnWan');
+      if (mode === 'lan') {
+        lan.innerHTML = `<span class="w-1.5 h-1.5 rounded-full" style="background:var(--nm-accent)"></span><span>LAN</span>`;
+        lan.style.cssText = 'background:var(--nm-raised);color:var(--nm-text);border:1px solid var(--nm-border-strong)';
+        wan.innerHTML = `<span>WAN</span>`;
+        wan.style.cssText = 'background:transparent;color:var(--nm-text-3);border:1px solid transparent';
+        document.getElementById('switchboardStatusTitle').textContent = '局域网直连已激活';
+        document.getElementById('probeReadout').textContent = '192.168.1.10 · 8 ms';
+        showToast('已切换至 LAN 内网直连');
+      } else {
+        wan.innerHTML = `<span class="w-1.5 h-1.5 rounded-full" style="background:var(--nm-accent)"></span><span>WAN</span>`;
+        wan.style.cssText = 'background:var(--nm-raised);color:var(--nm-text);border:1px solid var(--nm-border-strong)';
+        lan.innerHTML = `<span>LAN</span>`;
+        lan.style.cssText = 'background:transparent;color:var(--nm-text-3);border:1px solid transparent';
+        document.getElementById('switchboardStatusTitle').textContent = '公网反代链路已激活';
+        document.getElementById('probeReadout').textContent = 'navimark.dev · 36 ms';
+        showToast('已切换至 WAN 公网入口');
+      }
+      renderWorkspace('route');
+    }
+
+    function setViewMode(mode) {
+      state.viewMode = mode;
+      document.querySelectorAll('.view-btn').forEach(btn => {
+        const active = btn.dataset.view === mode;
+        btn.style.background = active ? 'var(--nm-raised)' : 'transparent';
+        btn.style.color = active ? 'var(--nm-text)' : 'var(--nm-text-3)';
+      });
+      renderWorkspace('enter');
+    }
+
+    function toggleStrip() {
+      document.getElementById('instrumentStrip').classList.toggle('hidden');
+    }
+
+    function updateTodoCount() {
+      const boxes = document.querySelectorAll('#todoList input[type="checkbox"]');
+      const checked = Array.from(boxes).filter(b => b.checked).length;
+      document.getElementById('todoCounter').textContent = `${checked} / ${boxes.length}`;
+      boxes.forEach(b => {
+        const span = b.nextElementSibling;
+        span.classList.toggle('line-through', b.checked);
+        span.style.color = b.checked ? 'var(--nm-text-3)' : 'var(--nm-text)';
+      });
+    }
+
+    // Command Palette
+    function openCmd() {
+      document.getElementById('cmdModal').classList.remove('hidden');
+      const input = document.getElementById('cmdInput');
+      input.focus();
+      renderCmdResults(input.value);
+    }
+    function closeCmd() { document.getElementById('cmdModal').classList.add('hidden'); }
+    function setSearchMode(m) {
+      state.searchMode = m;
+      const kw = document.getElementById('cmdModeKw');
+      const ai = document.getElementById('cmdModeAi');
+      kw.style.background = m === 'kw' ? 'var(--nm-raised)' : 'transparent';
+      kw.style.color = m === 'kw' ? 'var(--nm-text)' : 'var(--nm-text-3)';
+      ai.style.background = m === 'ai' ? 'var(--nm-raised)' : 'transparent';
+      ai.style.color = m === 'ai' ? 'var(--nm-accent-ink)' : 'var(--nm-text-3)';
+      renderCmdResults(document.getElementById('cmdInput').value);
+    }
+
+    function renderCmdResults(q) {
+      const query = (q || '').trim().toLowerCase();
+      const pool = visibleBookmarks();
+      let list = pool;
+      if (query) {
+        list = pool.filter(b => {
+          const lanPart = state.isLoggedIn ? b.lan : '';
+          const hay = `${b.title} ${b.pinyin} ${b.wan} ${lanPart} ${b.desc} ${b.tags.join(' ')}`.toLowerCase();
+          if (state.searchMode === 'ai' && (query.includes('电影') || query.includes('看片'))) return [3, 5, 14].includes(b.id);
+          if (state.searchMode === 'ai' && (query.includes('图标') || query.includes('矢量'))) return [11, 13].includes(b.id);
+          return hay.includes(query);
+        });
+      } else {
+        list = pool.slice(0, 5);
+      }
+
+      const eng = ENGINES[state.engineIdx];
+      document.getElementById('activeEngineLabel').textContent = eng.name;
+
+      let html = '';
+      if (list.length) {
+        html += `<div class="px-2 py-1 text-xs" style="color:var(--nm-text-3)">${state.searchMode === 'ai' ? '语义召回' : '书签索引'} · ${list.length}</div>`;
+        html += list.slice(0, 6).map((b, idx) => `
+          <div onclick="closeCmd();showToast('打开 ${b.title} · ${displayUrl(b)}')" class="h-12 px-3 rounded-lg flex items-center justify-between gap-3 cursor-pointer" style="background:${idx===0?'var(--nm-raised)':'transparent'}">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="w-4 flex justify-center shrink-0" style="color:var(--nm-text-3)">${ICONS[b.icon]}</span>
+              <div class="min-w-0">
+                <div class="text-sm font-medium truncate flex items-center gap-2" style="color:var(--nm-text)">
+                  <span>${b.title}</span>
+                  ${state.searchMode === 'ai' && query ? `<span class="font-mono-num text-xs" style="color:var(--nm-accent-ink)">0.94</span>` : ''}
+                </div>
+                <div class="text-xs truncate" style="color:var(--nm-text-3)">${b.desc}</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-3 shrink-0 font-mono-num text-xs" style="color:var(--nm-text-3)">
+              ${state.isLoggedIn ? healthInlineHtml(b) : ''}
+              <span>${displayUrl(b)}</span>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      html += `
+        <div class="px-2 pt-2 pb-1 text-xs" style="color:var(--nm-text-3)">外部引擎</div>
+        <div onclick="closeCmd();showToast('${eng.label}：${q || 'NaviMark'}')" class="h-10 px-3 rounded-lg flex items-center justify-between cursor-pointer nm-btn-ghost">
+          <span class="text-sm flex items-center gap-2" style="color:var(--nm-text)">
+            <span class="nm-keycap">${eng.key}</span>
+            <span>${eng.label}「${q || '...'}」</span>
+          </span>
+          <span class="nm-keycap">↵</span>
+        </div>
+      `;
+      document.getElementById('cmdResults').innerHTML = html;
+    }
+
+    function openDrawer() { document.getElementById('drawerBackdrop').classList.remove('hidden'); }
+    function closeDrawer() { document.getElementById('drawerBackdrop').classList.add('hidden'); }
+    function simulateAiFill() {
+      const btn = document.getElementById('aiFillBtn');
+      btn.textContent = '生成中...';
+      setTimeout(() => {
+        document.getElementById('dDesc').value = '自托管开源照片与视频管理服务，支持移动端自动备份、本地人脸聚类与离线相册浏览';
+        btn.textContent = '已填入';
+        showToast('已更新摘要与分组建议');
+        setTimeout(() => btn.textContent = '生成建议', 1600);
+      }, 360);
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      document.getElementById('toastText').textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+    }
+
+    function clearFilters() {
+      state.activeGroup = 'all';
+      state.activeTag = null;
+      document.getElementById('activeFilterBadge').classList.add('hidden');
+      document.getElementById('activeGroupHeading').textContent = '全部书签';
+      document.querySelectorAll('.tag-chip').forEach(c => c.classList.remove('is-active'));
+      setActiveNavItem('all');
+      renderWorkspace('enter');
+    }
+
+    document.querySelectorAll('.screen-tab').forEach(b => b.addEventListener('click', () => switchScreen(b.dataset.screen)));
+    document.querySelectorAll('.theme-btn').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.theme)));
+    document.getElementById('openCmdBtn').addEventListener('click', openCmd);
+    document.getElementById('openDrawerBtn').addEventListener('click', openDrawer);
+
+    document.querySelectorAll('.nav-item').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activeGroup = btn.dataset.group;
+        state.activeTag = null;
+        document.querySelectorAll('.tag-chip').forEach(c => c.classList.remove('is-active'));
+        setActiveNavItem(btn.dataset.group);
+        const labelEl = btn.querySelector('.nm-nav-label span:last-child') || btn.querySelector('.nm-nav-label');
+        document.getElementById('activeGroupHeading').textContent = labelEl ? labelEl.textContent : '全部书签';
+        document.getElementById('activeFilterBadge').classList.add('hidden');
+        renderWorkspace('enter');
+      });
+    });
+
+    document.querySelectorAll('.tag-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        const clickedTag = chip.dataset.tag;
+        const badge = document.getElementById('activeFilterBadge');
+        if (state.activeTag === clickedTag) {
+          state.activeTag = null;
+          chip.classList.remove('is-active');
+          badge.classList.add('hidden');
+        } else {
+          state.activeTag = clickedTag;
+          document.querySelectorAll('.tag-chip').forEach(c => c.classList.toggle('is-active', c === chip));
+          badge.textContent = `#${state.activeTag} ×`;
+          badge.classList.remove('hidden');
+          badge.classList.add('inline-flex');
+        }
+        renderWorkspace('enter');
+      });
+    });
+
+    window.addEventListener('resize', () => {
+      if (state.screen === 'workspace') syncWorkspaceIndicator(true);
+      if (state.screen === 'admin') syncAdminIndicator(true);
+    });
+
+    document.getElementById('cmdInput').addEventListener('input', e => renderCmdResults(e.target.value));
+    document.getElementById('cmdInput').addEventListener('keydown', e => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        state.engineIdx = (state.engineIdx + 1) % ENGINES.length;
+        renderCmdResults(e.target.value);
+      }
+    });
+    document.getElementById('cmdModal').addEventListener('click', e => { if (e.target.id === 'cmdModal') closeCmd(); });
+    document.getElementById('drawerBackdrop').addEventListener('click', e => { if (e.target.id === 'drawerBackdrop') closeDrawer(); });
+
+    window.addEventListener('keydown', e => {
+      const tag = (e.target && e.target.tagName) || '';
+      const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmd(); }
+      else if (e.shiftKey && !e.metaKey && !e.ctrlKey && e.key.toLowerCase() === 'p' && !isTyping) { e.preventDefault(); setAuthState(!state.isLoggedIn); }
+      else if (e.key === 'Escape') { closeCmd(); closeDrawer(); }
+    });
+
+    function tickClock() {
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const el = document.getElementById('liveClock');
+      if (el) el.textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    }
+    tickClock();
+    setInterval(tickClock, 1000);
+
+    renderWorkspace();
+    requestAnimationFrame(() => syncWorkspaceIndicator(true));
+  </script>
+</body>
+</html>

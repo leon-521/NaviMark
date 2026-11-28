@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build & Cache
+dist/
+build/
+.turbo/
+.output/
+.wxt/
+coverage/
+*.tsbuildinfo
+
+# Runtime Data (SQLite WAL, Favicons, Backups)
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/

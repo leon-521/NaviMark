@@ -1,0 +1,806 @@
+/* ==========================================================================
+   NaviMark Design System Tokens (MASTER · Unslopped v2.0)
+   Character: calm, exact, tactile — 桌面硬件仪表面板 × 瑞士图书馆物理索引卡
+   ========================================================================== */
+
+:root,
+html[data-nm-theme="dark"] {
+  --nm-sidebar: #161619;
+  --nm-bg: #111113;
+  --nm-bg-image: none;
+  --nm-topbar: #141416;
+  --nm-surface: #1a1a1d;
+  --nm-raised: #242428;
+  --nm-hover: #212125;
+  --nm-border: rgba(237, 237, 237, 0.08);
+  --nm-border-strong: rgba(237, 237, 237, 0.15);
+  --nm-text: #ededed;
+  --nm-text-2: #a1a1a6;
+  --nm-text-3: #7e7e84;
+  --nm-accent: #e06236;
+  --nm-accent-ink: #eb8059;
+  --nm-accent-soft: rgba(224, 98, 54, 0.15);
+  --nm-cta-bg: #e06236;
+  --nm-cta-text: #ffffff;
+  --nm-cta-hover: #ea7146;
+  --nm-positive: #4cc38a;
+  --nm-warning: #d99b26;
+  --nm-negative: #e5484d;
+  --nm-blur: 0px;
+  --nm-shadow-sm: none;
+  --nm-shadow-float: 0 16px 40px rgba(0, 0, 0, 0.48);
+  --nm-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --nm-scrollbar-thumb: rgba(237, 237, 237, 0.16);
+  --nm-scrollbar-thumb-hover: rgba(237, 237, 237, 0.32);
+}
+
+html[data-nm-theme="light"] {
+  --nm-sidebar: #ede7dc;
+  --nm-bg: #f7f4ee;
+  --nm-bg-image: none;
+  --nm-topbar: #f7f4ee;
+  --nm-surface: #fdfbf7;
+  --nm-raised: #ebe4d8;
+  --nm-hover: #f3ede3;
+  --nm-border: rgba(31, 27, 22, 0.09);
+  --nm-border-strong: rgba(31, 27, 22, 0.16);
+  --nm-text: #1f1b16;
+  --nm-text-2: #5e554a;
+  --nm-text-3: #786e62;
+  --nm-accent: #c2481f;
+  --nm-accent-ink: #b54019;
+  --nm-accent-soft: rgba(194, 72, 31, 0.12);
+  --nm-cta-bg: #c2481f;
+  --nm-cta-text: #ffffff;
+  --nm-cta-hover: #d1552a;
+  --nm-positive: #15803d;
+  --nm-warning: #b45309;
+  --nm-negative: #dc2626;
+  --nm-blur: 0px;
+  --nm-shadow-sm: 0 1px 2px rgba(31, 27, 22, 0.05);
+  --nm-shadow-float: 0 12px 32px rgba(31, 27, 22, 0.10);
+  --nm-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  --nm-scrollbar-thumb: rgba(31, 27, 22, 0.18);
+  --nm-scrollbar-thumb-hover: rgba(31, 27, 22, 0.34);
+}
+
+html[data-nm-theme="mist"] {
+  --nm-sidebar: rgba(33, 36, 42, 0.84);
+  --nm-bg: #1b1e23;
+  --nm-bg-image:
+    linear-gradient(168deg, #2a2e34 0%, #1e2126 38%, #191b1f 70%, #23201d 100%),
+    radial-gradient(ellipse 80% 42% at 78% 12%, rgba(196, 178, 156, 0.16), transparent 65%);
+  --nm-topbar: rgba(27, 30, 35, 0.78);
+  --nm-surface: rgba(32, 35, 41, 0.76);
+  --nm-raised: rgba(46, 50, 58, 0.8);
+  --nm-hover: rgba(52, 56, 65, 0.86);
+  --nm-border: rgba(237, 237, 237, 0.11);
+  --nm-border-strong: rgba(237, 237, 237, 0.18);
+  --nm-text: #ededed;
+  --nm-text-2: #b3b3b8;
+  --nm-text-3: #8b8b91;
+  --nm-accent: #e06236;
+  --nm-accent-ink: #eb8059;
+  --nm-accent-soft: rgba(224, 98, 54, 0.18);
+  --nm-cta-bg: #e06236;
+  --nm-cta-text: #ffffff;
+  --nm-cta-hover: #ea7146;
+  --nm-positive: #4cc38a;
+  --nm-warning: #d99b26;
+  --nm-negative: #e5484d;
+  --nm-blur: 16px;
+  --nm-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.18);
+  --nm-shadow-float: 0 18px 44px rgba(0, 0, 0, 0.52);
+  --nm-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --nm-scrollbar-thumb: rgba(237, 237, 237, 0.18);
+  --nm-scrollbar-thumb-hover: rgba(237, 237, 237, 0.34);
+}
+
+/* Theme 4: Nordic Slate (极地岩蓝) */
+html[data-nm-theme="nord"] {
+  --nm-sidebar: #1b2432;
+  --nm-bg: #141b25;
+  --nm-bg-image: none;
+  --nm-topbar: #17202c;
+  --nm-surface: #1e2837;
+  --nm-raised: #273447;
+  --nm-hover: #233042;
+  --nm-border: rgba(218, 232, 248, 0.1);
+  --nm-border-strong: rgba(218, 232, 248, 0.18);
+  --nm-text: #e6edf3;
+  --nm-text-2: #a4b6ca;
+  --nm-text-3: #7d92a8;
+  --nm-accent: #5898d4;
+  --nm-accent-ink: #7bb4e8;
+  --nm-accent-soft: rgba(88, 152, 212, 0.18);
+  --nm-cta-bg: #4b8fd1;
+  --nm-cta-text: #ffffff;
+  --nm-cta-hover: #5ea0de;
+  --nm-positive: #4cc38a;
+  --nm-warning: #d99b26;
+  --nm-negative: #e5484d;
+  --nm-blur: 0px;
+  --nm-shadow-sm: none;
+  --nm-shadow-float: 0 16px 40px rgba(4, 9, 16, 0.54);
+  --nm-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --nm-scrollbar-thumb: rgba(164, 182, 202, 0.22);
+  --nm-scrollbar-thumb-hover: rgba(164, 182, 202, 0.4);
+}
+
+/* Theme 5: Pine Instrument (松柏深墨) */
+html[data-nm-theme="forest"] {
+  --nm-sidebar: #15241d;
+  --nm-bg: #101b16;
+  --nm-bg-image: none;
+  --nm-topbar: #12201a;
+  --nm-surface: #182921;
+  --nm-raised: #22382d;
+  --nm-hover: #1d3127;
+  --nm-border: rgba(215, 238, 224, 0.1);
+  --nm-border-strong: rgba(215, 238, 224, 0.18);
+  --nm-text: #e8efe9;
+  --nm-text-2: #a2baaa;
+  --nm-text-3: #7b9484;
+  --nm-accent: #3fb68b;
+  --nm-accent-ink: #5fd0a6;
+  --nm-accent-soft: rgba(63, 182, 139, 0.18);
+  --nm-cta-bg: #2f9e75;
+  --nm-cta-text: #ffffff;
+  --nm-cta-hover: #3ab386;
+  --nm-positive: #4cc38a;
+  --nm-warning: #d99b26;
+  --nm-negative: #e5484d;
+  --nm-blur: 0px;
+  --nm-shadow-sm: none;
+  --nm-shadow-float: 0 16px 40px rgba(4, 10, 7, 0.54);
+  --nm-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --nm-scrollbar-thumb: rgba(162, 186, 170, 0.22);
+  --nm-scrollbar-thumb-hover: rgba(162, 186, 170, 0.4);
+}
+
+/* Theme 6: Sandstone Ivory (砂岩晨光 · 浅色) */
+html[data-nm-theme="sand"] {
+  --nm-sidebar: #e5ddd0;
+  --nm-bg: #f3efe7;
+  --nm-bg-image: none;
+  --nm-topbar: #f3efe7;
+  --nm-surface: #faf7f2;
+  --nm-raised: #e6dfd2;
+  --nm-hover: #efe9de;
+  --nm-border: rgba(35, 32, 28, 0.09);
+  --nm-border-strong: rgba(35, 32, 28, 0.16);
+  --nm-text: #23201c;
+  --nm-text-2: #5c564d;
+  --nm-text-3: #7a7368;
+  --nm-accent: #2d6a5b;
+  --nm-accent-ink: #24574a;
+  --nm-accent-soft: rgba(45, 106, 91, 0.13);
+  --nm-cta-bg: #2d6a5b;
+  --nm-cta-text: #ffffff;
+  --nm-cta-hover: #367d6b;
+  --nm-positive: #15803d;
+  --nm-warning: #b45309;
+  --nm-negative: #dc2626;
+  --nm-blur: 0px;
+  --nm-shadow-sm: 0 1px 2px rgba(35, 32, 28, 0.05);
+  --nm-shadow-float: 0 12px 32px rgba(35, 32, 28, 0.11);
+  --nm-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  --nm-scrollbar-thumb: rgba(35, 32, 28, 0.18);
+  --nm-scrollbar-thumb-hover: rgba(35, 32, 28, 0.34);
+}
+
+/* Theme 7: Walnut Espresso (咖啡胡桃) */
+html[data-nm-theme="espresso"] {
+  --nm-sidebar: #251d18;
+  --nm-bg: #1a1512;
+  --nm-bg-image: none;
+  --nm-topbar: #1f1915;
+  --nm-surface: #261f1a;
+  --nm-raised: #332923;
+  --nm-hover: #2d241f;
+  --nm-border: rgba(239, 232, 224, 0.1);
+  --nm-border-strong: rgba(239, 232, 224, 0.18);
+  --nm-text: #efe8e0;
+  --nm-text-2: #baa99b;
+  --nm-text-3: #928275;
+  --nm-accent: #d68c45;
+  --nm-accent-ink: #e5a362;
+  --nm-accent-soft: rgba(214, 140, 69, 0.18);
+  --nm-cta-bg: #c97f38;
+  --nm-cta-text: #ffffff;
+  --nm-cta-hover: #da8e45;
+  --nm-positive: #4cc38a;
+  --nm-warning: #e0a63a;
+  --nm-negative: #e5484d;
+  --nm-blur: 0px;
+  --nm-shadow-sm: none;
+  --nm-shadow-float: 0 16px 40px rgba(10, 6, 4, 0.56);
+  --nm-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --nm-scrollbar-thumb: rgba(186, 169, 155, 0.22);
+  --nm-scrollbar-thumb-hover: rgba(186, 169, 155, 0.4);
+}
+
+/* Theme 8: Abyssal Ink (深海靛墨) */
+html[data-nm-theme="ocean"] {
+  --nm-sidebar: #122230;
+  --nm-bg: #0c1721;
+  --nm-bg-image: none;
+  --nm-topbar: #101e2b;
+  --nm-surface: #142534;
+  --nm-raised: #1d3347;
+  --nm-hover: #182c3e;
+  --nm-border: rgba(214, 234, 248, 0.1);
+  --nm-border-strong: rgba(214, 234, 248, 0.18);
+  --nm-text: #e6eef5;
+  --nm-text-2: #9db5c9;
+  --nm-text-3: #758ea3;
+  --nm-accent: #3aa0b8;
+  --nm-accent-ink: #5bc0d6;
+  --nm-accent-soft: rgba(58, 160, 184, 0.18);
+  --nm-cta-bg: #2f93ab;
+  --nm-cta-text: #ffffff;
+  --nm-cta-hover: #3ca5be;
+  --nm-positive: #4cc38a;
+  --nm-warning: #d99b26;
+  --nm-negative: #e5484d;
+  --nm-blur: 0px;
+  --nm-shadow-sm: none;
+  --nm-shadow-float: 0 16px 40px rgba(2, 8, 14, 0.58);
+  --nm-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --nm-scrollbar-thumb: rgba(157, 181, 201, 0.22);
+  --nm-scrollbar-thumb-hover: rgba(157, 181, 201, 0.4);
+}
+
+/* Theme 9: Porcelain Pure (瓷白极简 · 浅色) */
+html[data-nm-theme="porcelain"] {
+  --nm-sidebar: #eef1f6;
+  --nm-bg: #f7f8fa;
+  --nm-bg-image: none;
+  --nm-topbar: #ffffff;
+  --nm-surface: #ffffff;
+  --nm-raised: #e9edf4;
+  --nm-hover: #f2f5fa;
+  --nm-border: rgba(15, 23, 42, 0.08);
+  --nm-border-strong: rgba(15, 23, 42, 0.15);
+  --nm-text: #111827;
+  --nm-text-2: #4b5563;
+  --nm-text-3: #6b7280;
+  --nm-accent: #2563eb;
+  --nm-accent-ink: #1d4ed8;
+  --nm-accent-soft: rgba(37, 99, 235, 0.11);
+  --nm-cta-bg: #2563eb;
+  --nm-cta-text: #ffffff;
+  --nm-cta-hover: #1d4ed8;
+  --nm-positive: #15803d;
+  --nm-warning: #b45309;
+  --nm-negative: #dc2626;
+  --nm-blur: 0px;
+  --nm-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --nm-shadow-float: 0 12px 32px rgba(15, 23, 42, 0.1);
+  --nm-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  --nm-scrollbar-thumb: rgba(15, 23, 42, 0.16);
+  --nm-scrollbar-thumb-hover: rgba(15, 23, 42, 0.3);
+}
+
+/* Theme 10: Celadon Sage (青瓷浅绿 · 浅色) */
+html[data-nm-theme="sage"] {
+  --nm-sidebar: #e4ede7;
+  --nm-bg: #f1f6f3;
+  --nm-bg-image: none;
+  --nm-topbar: #f5f9f6;
+  --nm-surface: #fafcfa;
+  --nm-raised: #e2ebe5;
+  --nm-hover: #eaf2ec;
+  --nm-border: rgba(20, 42, 31, 0.09);
+  --nm-border-strong: rgba(20, 42, 31, 0.16);
+  --nm-text: #16261d;
+  --nm-text-2: #465d50;
+  --nm-text-3: #667d70;
+  --nm-accent: #1f7a58;
+  --nm-accent-ink: #176246;
+  --nm-accent-soft: rgba(31, 122, 88, 0.12);
+  --nm-cta-bg: #1f7a58;
+  --nm-cta-text: #ffffff;
+  --nm-cta-hover: #186548;
+  --nm-positive: #15803d;
+  --nm-warning: #b45309;
+  --nm-negative: #dc2626;
+  --nm-blur: 0px;
+  --nm-shadow-sm: 0 1px 2px rgba(20, 42, 31, 0.04);
+  --nm-shadow-float: 0 12px 32px rgba(20, 42, 31, 0.1);
+  --nm-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  --nm-scrollbar-thumb: rgba(20, 42, 31, 0.18);
+  --nm-scrollbar-thumb-hover: rgba(20, 42, 31, 0.32);
+}
+
+/* Theme 11: Morning Sky (晴空浅蓝 · 浅色) */
+html[data-nm-theme="sky"] {
+  --nm-sidebar: #e5eef8;
+  --nm-bg: #f2f6fb;
+  --nm-bg-image: none;
+  --nm-topbar: #f7fafe;
+  --nm-surface: #ffffff;
+  --nm-raised: #e3ecf6;
+  --nm-hover: #edf3fa;
+  --nm-border: rgba(23, 42, 69, 0.09);
+  --nm-border-strong: rgba(23, 42, 69, 0.16);
+  --nm-text: #142234;
+  --nm-text-2: #465c75;
+  --nm-text-3: #687e96;
+  --nm-accent: #256ea8;
+  --nm-accent-ink: #1d5a8c;
+  --nm-accent-soft: rgba(37, 110, 168, 0.12);
+  --nm-cta-bg: #256ea8;
+  --nm-cta-text: #ffffff;
+  --nm-cta-hover: #1e5c8e;
+  --nm-positive: #15803d;
+  --nm-warning: #b45309;
+  --nm-negative: #dc2626;
+  --nm-blur: 0px;
+  --nm-shadow-sm: 0 1px 2px rgba(23, 42, 69, 0.04);
+  --nm-shadow-float: 0 12px 32px rgba(23, 42, 69, 0.1);
+  --nm-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  --nm-scrollbar-thumb: rgba(23, 42, 69, 0.18);
+  --nm-scrollbar-thumb-hover: rgba(23, 42, 69, 0.32);
+}
+
+/* Theme 12: Rose Paper (樱雾浅绯 · 浅色) */
+html[data-nm-theme="blossom"] {
+  --nm-sidebar: #f1e6ea;
+  --nm-bg: #faf4f6;
+  --nm-bg-image: none;
+  --nm-topbar: #fcf8f9;
+  --nm-surface: #ffffff;
+  --nm-raised: #efe2e6;
+  --nm-hover: #f6ecef;
+  --nm-border: rgba(46, 23, 32, 0.09);
+  --nm-border-strong: rgba(46, 23, 32, 0.16);
+  --nm-text: #2a1820;
+  --nm-text-2: #664955;
+  --nm-text-3: #876a76;
+  --nm-accent: #be4962;
+  --nm-accent-ink: #a33a51;
+  --nm-accent-soft: rgba(190, 73, 98, 0.12);
+  --nm-cta-bg: #be4962;
+  --nm-cta-text: #ffffff;
+  --nm-cta-hover: #a63d54;
+  --nm-positive: #15803d;
+  --nm-warning: #b45309;
+  --nm-negative: #dc2626;
+  --nm-blur: 0px;
+  --nm-shadow-sm: 0 1px 2px rgba(46, 23, 32, 0.04);
+  --nm-shadow-float: 0 12px 32px rgba(46, 23, 32, 0.1);
+  --nm-inset-top: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  --nm-scrollbar-thumb: rgba(46, 23, 32, 0.18);
+  --nm-scrollbar-thumb-hover: rgba(46, 23, 32, 0.32);
+}
+
+/* ==========================================================================
+   全局主题适配细滚动条（兼容 Chromium / WebKit 与 Firefox）
+   ========================================================================== */
+html,
+body,
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--nm-scrollbar-thumb) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--nm-scrollbar-thumb);
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--nm-scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--nm-accent);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ==========================================================================
+   左侧导航组内滑动 / 跨组淡入淡出指示器 (150-250ms 精密反馈)
+   ========================================================================== */
+.nm-nav-indicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 8px;
+  background: var(--nm-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--nm-accent) 34%, transparent);
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform, opacity;
+}
+
+.nm-nav-indicator::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 50%;
+  width: 2px;
+  height: 14px;
+  border-radius: 0 2px 2px 0;
+  background: var(--nm-accent);
+  transform: translateY(-50%);
+}
+
+.nm-nav-indicator.is-gliding {
+  transition:
+    transform 210ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nm-nav-indicator.is-fading {
+  transition: opacity 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nm-nav-indicator.is-gliding,
+  .nm-nav-indicator.is-fading {
+    transition: none !important;
+  }
+}
+
+.nm-canvas {
+  background-color: var(--nm-bg);
+  background-image: var(--nm-bg-image);
+  color: var(--nm-text);
+  font-family:
+    "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", sans-serif;
+  transition:
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-sidebar {
+  background: var(--nm-sidebar);
+  border-right: 1px solid var(--nm-border);
+  backdrop-filter: blur(var(--nm-blur));
+  -webkit-backdrop-filter: blur(var(--nm-blur));
+  transition:
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nm-topbar {
+  background: var(--nm-topbar);
+  border-bottom: 1px solid var(--nm-border);
+  backdrop-filter: blur(var(--nm-blur));
+  -webkit-backdrop-filter: blur(var(--nm-blur));
+  transition:
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nm-panel {
+  background: var(--nm-surface);
+  border: 1px solid var(--nm-border);
+  box-shadow: var(--nm-shadow-sm);
+  backdrop-filter: blur(var(--nm-blur));
+  -webkit-backdrop-filter: blur(var(--nm-blur));
+}
+
+/* 索引书签卡片触感悬停与左缘信号橙刻度 */
+.nm-ws-card {
+  position: relative;
+  overflow: hidden;
+  background: var(--nm-surface);
+  border: 1px solid var(--nm-border);
+  box-shadow: var(--nm-shadow-sm);
+  backdrop-filter: blur(var(--nm-blur));
+  -webkit-backdrop-filter: blur(var(--nm-blur));
+  transition:
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nm-ws-card::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 2px;
+  height: 20px;
+  border-radius: 0 2px 2px 0;
+  background: var(--nm-accent);
+  transform: translateY(-50%) scaleY(0);
+  opacity: 0;
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nm-ws-card:hover {
+  background: var(--nm-hover);
+  border-color: var(--nm-border-strong);
+  transform: translateY(-2px);
+  box-shadow: var(--nm-inset-top), 0 8px 20px -10px rgba(0, 0, 0, 0.36);
+}
+
+.nm-ws-card:hover::after {
+  transform: translateY(-50%) scaleY(1);
+  opacity: 1;
+}
+
+.nm-ws-card:active {
+  transform: translateY(0) scale(0.985);
+  transition-duration: 90ms;
+}
+
+@keyframes nmCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.nm-card-enter {
+  animation: nmCardEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--enter-delay, 0ms);
+}
+
+/* 微凹物理键帽 (Signature Detail) */
+.nm-keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1;
+  background: var(--nm-raised);
+  border: 1px solid var(--nm-border-strong);
+  box-shadow: 0 1px 0 var(--nm-border-strong);
+  color: var(--nm-text-3);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 左侧 2 级子分组手风琴平滑过渡 (MASTER.md Section 4) */
+.nm-chevron {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.nm-chevron.is-open {
+  transform: rotate(90deg);
+}
+.nm-subgroup-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.nm-subgroup-wrap.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.nm-subgroup-inner {
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nm-card-enter,
+  .nm-route-flash,
+  .nm-route-flash .nm-route-url {
+    animation: none !important;
+  }
+  .nm-ws-card:hover,
+  .nm-ws-card:active {
+    transform: none !important;
+  }
+}
+
+/* LAN <-> WAN 双链路切换单次脉冲信号提示 (MASTER.md Section 4，严禁无限循环) */
+@keyframes nmRouteFlash {
+  0% {
+    border-color: var(--nm-accent);
+  }
+  100% {
+    border-color: var(--nm-border);
+  }
+}
+
+@keyframes nmRouteTextIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.nm-route-flash {
+  animation: nmRouteFlash 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nm-route-flash .nm-route-url {
+  animation: nmRouteTextIn 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Dialog / Drawer 浮层兜底定位与 180ms 精密入场动效 (MASTER.md) */
+@keyframes nmModalFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes nmDrawerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.nm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: nmModalFadeIn 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nm-dialog-surface {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 70;
+  width: calc(100% - 2rem);
+  max-width: 32rem;
+  transform: translate(-50%, -50%);
+  animation: nmModalFadeIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nm-drawer-surface {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 70;
+  display: flex;
+  width: 100%;
+  max-width: 28rem;
+  flex-direction: column;
+  animation: nmDrawerSlideIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 站点图标柔和圆角遮罩（柔和裁剪硬朗方块 Favicon 并统一内描边质感） */
+.nm-icon-mask {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+.nm-icon-mask::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1px rgba(128, 128, 128, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* 图标按钮轻量悬停提示（160ms 淡入，支持右对齐防视口裁切） */
+.nm-tip {
+  position: relative;
+}
+
+.nm-tip::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-2px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--nm-text);
+  color: var(--nm-bg);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 80;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  transition:
+    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nm-tip[data-tip-align="end"]::after {
+  left: auto;
+  right: 0;
+  transform: translateY(-2px);
+}
+
+.nm-tip:hover::after,
+.nm-tip:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.nm-tip[data-tip-align="end"]:hover::after,
+.nm-tip[data-tip-align="end"]:focus-visible::after {
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nm-tip::after,
+  .nm-card-popover {
+    transition: none !important;
+  }
+}
+
+/* 书签卡片悬停解释卡（220ms 防误触延迟入场，离开瞬间隐藏，绝不闪烁） */
+.nm-card-popover {
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition:
+    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+    visibility 0ms linear 150ms;
+}
+
+.nm-card-popover[data-vertical="top"] {
+  transform: translateY(-4px);
+}
+
+.group:hover > .nm-card-popover,
+.group:focus-within > .nm-card-popover {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  transition:
+    opacity 160ms cubic-bezier(0.22, 1, 0.36, 1) 220ms,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1) 220ms,
+    visibility 0ms linear 220ms;
+}

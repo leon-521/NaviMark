@@ -1,0 +1,27 @@
+services:
+  navimark:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: ghcr.io/navimark/navimark:latest
+    container_name: navimark
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ../data:/data
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATA_DIR=/data
+      - APP_SECRET=change-this-to-a-32-char-random-secret
+      - TZ=Asia/Shanghai
+      # 可选：取消注释以下环境变量可跳过 Web 端 /setup 初始化向导实现静默部署
+      # - INIT_ADMIN_USER=admin
+      # - INIT_ADMIN_PASS=change-me-strong-password
+      # - INIT_SITE_NAME=NaviMark
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

@@ -1,0 +1,33 @@
+{
+  "name": "navimark",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NaviMark (星标导航) — 智能书签导航工作台与 Homelab 面板 Monorepo",
+  "type": "module",
+  "packageManager": "pnpm@10.6.5",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:web": "pnpm --filter @navimark/web dev",
+    "dev:server": "pnpm --filter @navimark/server dev",
+    "dev:ext": "pnpm --filter @navimark/extension dev",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "db:generate": "pnpm --filter @navimark/server db:generate",
+    "db:migrate": "pnpm --filter @navimark/server db:migrate",
+    "db:studio": "pnpm --filter @navimark/server db:studio"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.4",
+    "turbo": "^2.5.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.8"
+  }
+}

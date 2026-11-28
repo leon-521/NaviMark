@@ -1,0 +1,862 @@
+import {
+  type AiEnrichMetadataOutput,
+  type AiHomelabIdentifyOutput,
+  type BookmarkVisibility,
+  type IconType,
+  type PrivateBookmarkDTO,
+  type PrivateGroupDTO,
+  normalizeUrl,
+} from '@navimark/shared';
+import { Badge, Button, Input, Select, Switch } from '@navimark/ui';
+import {
+  BookmarkPlus,
+  Bot,
+  Check,
+  Edit3,
+  Globe,
+  Layers,
+  Loader2,
+  Pin,
+  RefreshCw,
+  Server,
+  Share2,
+} from 'lucide-react';
+import { StrictMode, useCallback, useEffect, useMemo, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import '../../assets/extension.css';
+import {
+  readCachedBookmarks,
+  readCachedGroups,
+  readCachedSiteConfig,
+  readExtSettings,
+} from '../../lib/storage.js';
+import { applyDocumentTheme, resolveCanvasTheme } from '../../lib/theme.js';
+
+interface WindowTabItem {
+  id: number;
+  title: string;
+  url: string;
+  isDuplicate: boolean;
+}
+
+/**
+ * 自动识别内网 / 局域网 / 本机地址（LAN vs WAN）
+ */
+function isLanOrPrivateUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      host.endsWith('.local') ||
+      host.endsWith('.lan') ||
+      host.endsWith('.internal') ||
+      host.endsWith('.home.arpa')
+    ) {
+      return true;
+    }
+    if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host)) return true;
+    if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(host)) return true;
+    if (/^\[?(fc|fd)[0-9a-f]{2}:/i.test(host)) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function resolveIconPreviewSrc(serverUrl: string, value: string): string {
+  if (/^https?:\/\//i.test(value) || value.startsWith('data:')) return value;
+  const base = serverUrl.replace(/\/+$/, '');
+  return `${base}${value.startsWith('/') ? '' : '/'}${value}`;
+}
+
+function PopupApp() {
+  const [mode, setMode] = useState<'single' | 'session'>('single');
+  const [serverUrl, setServerUrl] = useState('http://localhost:3000');
+
+  // 对齐主站 BookmarkDrawer 的完整字段集
+  const [title, setTitle] = useState('');
+  const [urlWan, setUrlWan] = useState('');
+  const [urlLan, setUrlLan] = useState('');
+  const [detectedNet, setDetectedNet] = useState<'lan' | 'wan' | null>(null);
+  const [description, setDescription] = useState('');
+  const [notes, setNotes] = useState('');
+  const [groupId, setGroupId] = useState('');
+  const [tagsText, setTagsText] = useState('');
+  const [visibility, setVisibility] = useState<BookmarkVisibility>('private');
+  const [isPinned, setIsPinned] = useState(false);
+  const [healthCheckEnabled, setHealthCheckEnabled] = useState(false);
+
+  // 图标状态（实时预览 + 本地化抓取回填）
+  const [iconType, setIconType] = useState<IconType>('letter');
+  const [iconValue, setIconValue] = useState('');
+  const [tabFaviconPreview, setTabFaviconPreview] = useState('');
+  const [iconImgBroken, setIconImgBroken] = useState(false);
+
+  const [groups, setGroups] = useState<PrivateGroupDTO[]>([]);
+  const [existingMatch, setExistingMatch] = useState<PrivateBookmarkDTO | null>(null);
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [metaLoading, setMetaLoading] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  // 多标签页一键收纳（Session 整理）状态
+  const [windowTabs, setWindowTabs] = useState<WindowTabItem[]>([]);
+  const [selectedTabUrls, setSelectedTabUrls] = useState<string[]>([]);
+  const [createShareGroup, setCreateShareGroup] = useState(true);
+  const [sessionResult, setSessionResult] = useState<{
+    collectionName: string;
+    savedCount: number;
+    skippedDuplicates: number;
+    shareUrl: string | null;
+  } | null>(null);
+
+  const fetchServerMetadata = useCallback(
+    async (targetUrl: string, opts?: { overwriteTitle?: boolean; overwriteDesc?: boolean }) => {
+      const settings = await readExtSettings();
+      if (!settings.apiToken || !/^https?:\/\//i.test(targetUrl)) return;
+      setMetaLoading(true);
+      try {
+        const base = settings.serverUrl.replace(/\/+$/, '');
+        const res = await fetch(`${base}/api/v1/ops/metadata/fetch`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${settings.apiToken}`,
+          },
+          body: JSON.stringify({ url: targetUrl }),
+        });
+        if (!res.ok) return;
+        const json = (await res.json()) as {
+          ok?: boolean;
+          data?: {
+            title: string;
+            description: string | null;
+            iconType: 'fetched' | 'letter';
+            iconValue: string | null;
+          };
+        };
+        const meta = json.data;
+        if (!meta) return;
+        if (meta.title) {
+          setTitle((prev) => (opts?.overwriteTitle || !prev.trim() ? meta.title : prev));
+        }
+        if (meta.description) {
+          setDescription((prev) =>
+            opts?.overwriteDesc || !prev.trim() ? meta.description! : prev,
+          );
+        }
+        if (meta.iconType === 'fetched' && meta.iconValue) {
+          setIconType('fetched');
+          setIconValue(meta.iconValue);
+          setIconImgBroken(false);
+        }
+      } catch {
+        // 站点离线或不可达时静默保留浏览器端提取结果
+      } finally {
+        setMetaLoading(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    (async () => {
+      const [[activeTab], allTabs, cachedBms, cachedGrps, extSettings, cachedSite] =
+        await Promise.all([
+          browser.tabs.query({ active: true, currentWindow: true }),
+          browser.tabs.query({ currentWindow: true }),
+          readCachedBookmarks(),
+          readCachedGroups(),
+          readExtSettings(),
+          readCachedSiteConfig(),
+        ]);
+
+      setServerUrl(extSettings.serverUrl);
+      applyDocumentTheme(resolveCanvasTheme(extSettings.themePreference, cachedSite?.defaultTheme));
+      setGroups([...cachedGrps].sort((a, b) => a.sortOrder - b.sortOrder));
+
+      // 后台静默同步最新分类与主题
+      browser.runtime
+        .sendMessage({ type: 'PULL_LATEST_SNAPSHOT' })
+        .then(async () => {
+          const [freshGrps, freshSite] = await Promise.all([
+            readCachedGroups(),
+            readCachedSiteConfig(),
+          ]);
+          setGroups([...freshGrps].sort((a, b) => a.sortOrder - b.sortOrder));
+          applyDocumentTheme(
+            resolveCanvasTheme(extSettings.themePreference, freshSite?.defaultTheme),
+          );
+        })
+        .catch(() => {});
+
+      const existingSet = new Set(cachedBms.map((b) => b.normalizedUrl));
+      const validTabs: WindowTabItem[] = allTabs
+        .filter((t): t is typeof t & { id: number; url: string } =>
+          Boolean(t.id && t.url && /^https?:\/\//i.test(t.url)),
+        )
+        .map((t) => ({
+          id: t.id,
+          title: t.title || t.url,
+          url: t.url,
+          isDuplicate: existingSet.has(normalizeUrl(t.url)),
+        }));
+      setWindowTabs(validTabs);
+      setSelectedTabUrls(validTabs.filter((t) => !t.isDuplicate).map((t) => t.url));
+
+      const tabUrl = activeTab?.url ?? '';
+      const isHttpTab = /^https?:\/\//i.test(tabUrl);
+      const isLan = isHttpTab && isLanOrPrivateUrl(tabUrl);
+
+      if (activeTab?.favIconUrl) {
+        setTabFaviconPreview(activeTab.favIconUrl);
+      }
+
+      if (isHttpTab) {
+        const canonical = normalizeUrl(tabUrl);
+        const dup = cachedBms.find(
+          (b) =>
+            b.normalizedUrl === canonical ||
+            (b.urlLan && normalizeUrl(b.urlLan) === canonical) ||
+            (b.urlWan && normalizeUrl(b.urlWan) === canonical),
+        );
+
+        if (dup) {
+          setExistingMatch(dup);
+          setTitle(dup.title);
+          setUrlWan(dup.urlWan ?? '');
+          setUrlLan(dup.urlLan ?? '');
+          setDetectedNet(isLan ? 'lan' : 'wan');
+          setDescription(dup.description ?? dup.aiSummary ?? '');
+          setGroupId(dup.groupId ?? '');
+          setNotes(dup.notes ?? '');
+          setVisibility(dup.visibility);
+          setIsPinned(dup.isPinned);
+          setHealthCheckEnabled(dup.healthCheckEnabled);
+          setIconType(dup.iconType);
+          setIconValue(dup.iconValue ?? '');
+          setTagsText((dup.tags ?? []).map((t) => t.name).join(', '));
+          return;
+        }
+
+        // 新书签：自动识别内/外网分流填入对应地址槽
+        setTitle(activeTab?.title ?? '');
+        setDetectedNet(isLan ? 'lan' : 'wan');
+        if (isLan) {
+          setUrlLan(tabUrl);
+          setUrlWan('');
+          setHealthCheckEnabled(true);
+        } else {
+          setUrlWan(tabUrl);
+          setUrlLan('');
+        }
+
+        // 1) 秒级从当前页面 DOM 提取实时简介描述与高清图标（支持登录态及内网页面）
+        if (activeTab?.id) {
+          try {
+            const domMeta = (await browser.tabs.sendMessage(activeTab.id, {
+              type: 'EXTRACT_PAGE_META',
+            })) as { title?: string; description?: string; faviconUrl?: string } | undefined;
+            if (domMeta?.title && !activeTab.title) setTitle(domMeta.title);
+            if (domMeta?.description) setDescription(domMeta.description);
+            if (domMeta?.faviconUrl) setTabFaviconPreview(domMeta.faviconUrl);
+          } catch {
+            // 受限页面或尚未注入 content script 时自动忽略
+          }
+        }
+
+        // 2) 自动调用服务端抓取并本地化保存 Favicon 与缺失描述
+        if (extSettings.apiToken) {
+          fetchServerMetadata(tabUrl);
+        }
+      }
+    })();
+  }, [fetchServerMetadata]);
+
+  const orderedGroups = useMemo(() => {
+    const tops = groups.filter((g) => g.parentId === null);
+    const result: Array<{ id: string; label: string }> = [];
+    for (const top of tops) {
+      result.push({ id: top.id, label: top.name });
+      for (const child of groups.filter((g) => g.parentId === top.id)) {
+        result.push({ id: child.id, label: `└ ${child.name}` });
+      }
+    }
+    return result;
+  }, [groups]);
+
+  const activePrimaryUrl = urlWan.trim() || urlLan.trim();
+
+  const handleHomelabIdentify = async () => {
+    const settings = await readExtSettings();
+    if (!settings.apiToken) {
+      setStatus('error');
+      setErrorMsg('请先在扩展设置中配置服务端地址与 API Token');
+      return;
+    }
+    const target = urlLan.trim() || urlWan.trim();
+    if (!target) return;
+
+    setAiLoading(true);
+    setErrorMsg('');
+    try {
+      const base = settings.serverUrl.replace(/\/+$/, '');
+      const res = await fetch(`${base}/api/v1/ai/homelab/identify`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${settings.apiToken}`,
+        },
+        body: JSON.stringify({ url: target, title }),
+      });
+      const json = (await res.json()) as {
+        data?: { data: AiHomelabIdentifyOutput };
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.data?.data) {
+        throw new Error(json.error?.message ?? `HTTP ${res.status}`);
+      }
+      const info = json.data.data;
+      if (info.chineseTitle) setTitle(info.chineseTitle);
+      if (info.description) setDescription(info.description);
+      if (info.suggestedIconify && iconType === 'letter') {
+        setIconType('iconify');
+        setIconValue(info.suggestedIconify);
+      }
+      if (info.suggestedTags.length > 0) setTagsText(info.suggestedTags.join(', '));
+      const matched = groups.find(
+        (g) => g.name.toLowerCase() === info.suggestedGroup.toLowerCase(),
+      );
+      if (matched) setGroupId(matched.id);
+      setHealthCheckEnabled(true);
+    } catch (e) {
+      setStatus('error');
+      setErrorMsg(e instanceof Error ? e.message : '服务识别失败');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleSingleAiEnrich = async () => {
+    const settings = await readExtSettings();
+    if (!settings.apiToken) {
+      setStatus('error');
+      setErrorMsg('请先在扩展设置中配置服务端地址与 API Token');
+      return;
+    }
+    if (!activePrimaryUrl) return;
+    setAiLoading(true);
+    setErrorMsg('');
+    try {
+      const base = settings.serverUrl.replace(/\/+$/, '');
+      const res = await fetch(`${base}/api/v1/ai/enrich-metadata`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${settings.apiToken}`,
+        },
+        body: JSON.stringify({
+          url: activePrimaryUrl,
+          title: title || activePrimaryUrl,
+          description: description || null,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        data?: AiEnrichMetadataOutput;
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.data) {
+        throw new Error(json.error?.message ?? `HTTP ${res.status}`);
+      }
+      if (json.data.cleanedTitle) setTitle(json.data.cleanedTitle);
+      if (json.data.description) setDescription(json.data.description);
+      if (json.data.suggestedIconify && iconType === 'letter') {
+        setIconType('iconify');
+        setIconValue(json.data.suggestedIconify);
+      }
+      if (json.data.suggestedTags.length > 0) {
+        setTagsText(json.data.suggestedTags.join(', '));
+      }
+      const matched = groups.find(
+        (g) => g.name.toLowerCase() === json.data?.suggestedGroup.toLowerCase(),
+      );
+      if (matched) setGroupId(matched.id);
+    } catch (e) {
+      setStatus('error');
+      setErrorMsg(e instanceof Error ? e.message : 'AI 补全失败');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleSave = async () => {
+    const settings = await readExtSettings();
+    if (!settings.apiToken) {
+      setStatus('error');
+      setErrorMsg('请先在扩展设置中配置服务端地址与 API Token');
+      return;
+    }
+
+    setStatus('saving');
+    setErrorMsg('');
+    try {
+      const base = settings.serverUrl.replace(/\/+$/, '');
+      const tagNames = tagsText
+        .split(/[,，]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const endpoint = existingMatch
+        ? `${base}/api/v1/workspace/bookmarks/${existingMatch.id}`
+        : `${base}/api/v1/workspace/bookmarks`;
+
+      // 若服务端尚未成功本地化图标但浏览器拿到了有效 favIconUrl，保留 fetched 外链作为兜底
+      const resolvedIconType: IconType =
+        iconType === 'fetched' && iconValue
+          ? 'fetched'
+          : iconType === 'letter' && tabFaviconPreview && /^https?:\/\//i.test(tabFaviconPreview)
+            ? 'fetched'
+            : iconType;
+      const resolvedIconValue =
+        iconType === 'fetched' && iconValue
+          ? iconValue
+          : iconType === 'letter' && tabFaviconPreview && /^https?:\/\//i.test(tabFaviconPreview)
+            ? tabFaviconPreview
+            : iconValue.trim() || title.trim().slice(0, 1).toUpperCase() || null;
+
+      const res = await fetch(endpoint, {
+        method: existingMatch ? 'PATCH' : 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${settings.apiToken}`,
+        },
+        body: JSON.stringify({
+          title: title.trim(),
+          urlWan: urlWan.trim() || null,
+          urlLan: urlLan.trim() || null,
+          description: description.trim() || null,
+          groupId: groupId || null,
+          notes: notes.trim() || null,
+          iconType: resolvedIconType,
+          iconValue: resolvedIconValue,
+          isPinned,
+          healthCheckEnabled,
+          tagNames,
+          visibility,
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json()) as { error?: { message?: string } };
+        throw new Error(err.error?.message ?? `HTTP ${res.status}`);
+      }
+      setStatus('saved');
+      // 立即刷新扩展本地缓存，保证打开新标签页立刻可见
+      browser.runtime.sendMessage({ type: 'PULL_LATEST_SNAPSHOT' }).catch(() => {});
+    } catch (e) {
+      setStatus('error');
+      setErrorMsg(e instanceof Error ? e.message : '保存失败');
+    }
+  };
+
+  const handleOrganizeSession = async () => {
+    const settings = await readExtSettings();
+    if (!settings.apiToken) {
+      setStatus('error');
+      setErrorMsg('请先在扩展设置中配置服务端地址与 API Token');
+      return;
+    }
+    const chosen = windowTabs
+      .filter((t) => selectedTabUrls.includes(t.url))
+      .map((t) => ({ url: t.url, title: t.title }));
+    if (chosen.length === 0) return;
+
+    setAiLoading(true);
+    setErrorMsg('');
+    setSessionResult(null);
+    try {
+      const base = settings.serverUrl.replace(/\/+$/, '');
+      const res = await fetch(`${base}/api/v1/ai/organize-tabs`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${settings.apiToken}`,
+        },
+        body: JSON.stringify({
+          tabs: chosen,
+          autoSave: true,
+          createShareGroup,
+        }),
+      });
+      const json = (await res.json()) as {
+        data?: {
+          collectionName: string;
+          savedCount: number;
+          skippedDuplicates: number;
+          shareUrl: string | null;
+        };
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.data) {
+        throw new Error(json.error?.message ?? `HTTP ${res.status}`);
+      }
+      setSessionResult({
+        ...json.data,
+        shareUrl: json.data.shareUrl ? `${base}${json.data.shareUrl}` : null,
+      });
+      browser.runtime.sendMessage({ type: 'PULL_LATEST_SNAPSHOT' }).catch(() => {});
+    } catch (e) {
+      setStatus('error');
+      setErrorMsg(e instanceof Error ? e.message : '一键收纳失败');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const previewImgSrc =
+    !iconImgBroken &&
+    ((iconType === 'fetched' || iconType === 'upload') && iconValue
+      ? resolveIconPreviewSrc(serverUrl, iconValue)
+      : tabFaviconPreview || '');
+
+  return (
+    <div className="space-y-3">
+      {/* 顶栏双模式切换 */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="inline-flex rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)] p-0.5 text-[11px]">
+          <button
+            type="button"
+            onClick={() => setMode('single')}
+            className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 font-medium ${
+              mode === 'single'
+                ? 'bg-[var(--nm-surface)] text-[var(--nm-text)]'
+                : 'text-[var(--nm-text-3)]'
+            }`}
+          >
+            {existingMatch ? (
+              <Edit3 className="h-3 w-3 stroke-[1.5]" />
+            ) : (
+              <BookmarkPlus className="h-3 w-3 stroke-[1.5]" />
+            )}
+            <span>当前页</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('session')}
+            className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 font-medium ${
+              mode === 'session'
+                ? 'bg-[var(--nm-surface)] text-[var(--nm-text)]'
+                : 'text-[var(--nm-text-3)]'
+            }`}
+          >
+            <Layers className="h-3 w-3 stroke-[1.5]" />
+            <span>收纳窗口 ({windowTabs.length})</span>
+          </button>
+        </div>
+
+        {mode === 'single' ? (
+          <div className="flex items-center gap-1">
+            <Button
+              variant="secondary"
+              size="icon"
+              className="nm-tip h-7 w-7"
+              data-tip="重新抓取网站图标与简介"
+              aria-label="重新抓取网站图标与简介"
+              disabled={!activePrimaryUrl || metaLoading}
+              onClick={() =>
+                fetchServerMetadata(activePrimaryUrl, { overwriteTitle: true, overwriteDesc: true })
+              }
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 stroke-[1.5] ${metaLoading ? 'animate-spin' : ''}`}
+              />
+            </Button>
+            <Button
+              variant="secondary"
+              size="icon"
+              className="nm-tip h-7 w-7"
+              data-tip="识别 Homelab 内网服务"
+              aria-label="识别 Homelab 内网服务"
+              disabled={!activePrimaryUrl || aiLoading}
+              onClick={handleHomelabIdentify}
+            >
+              <Server className="h-3.5 w-3.5 stroke-[1.5]" />
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!activePrimaryUrl || aiLoading}
+              onClick={handleSingleAiEnrich}
+            >
+              {aiLoading ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Bot className="h-3 w-3 stroke-[1.5]" />
+              )}
+              <span>AI 补全</span>
+            </Button>
+          </div>
+        ) : (
+          <Badge active>Session 助手</Badge>
+        )}
+      </div>
+
+      {mode === 'single' ? (
+        <>
+          {existingMatch ? (
+            <div className="rounded-lg border border-[var(--nm-accent)] bg-[var(--nm-accent-soft)] px-2.5 py-1.5 text-[11px] text-[var(--nm-accent-ink)]">
+              已收藏于库中，保存将直接更新元数据避免重复。
+            </div>
+          ) : null}
+
+          {/* 站点图标预览 + 标题 */}
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px] border border-[var(--nm-border)] bg-[var(--nm-raised)] text-sm font-medium text-[var(--nm-text-2)]">
+              {previewImgSrc ? (
+                <span className="nm-icon-mask flex h-7 w-7 items-center justify-center rounded-[7px] bg-[var(--nm-surface)]">
+                  <img
+                    src={previewImgSrc}
+                    alt=""
+                    onError={() => setIconImgBroken(true)}
+                    className="h-full w-full object-cover"
+                  />
+                </span>
+              ) : title ? (
+                <span className="font-mono-num">{title.slice(0, 1).toUpperCase()}</span>
+              ) : (
+                <Globe className="h-4 w-4 stroke-[1.5]" />
+              )}
+            </span>
+            <div className="min-w-0 flex-1 space-y-1">
+              <Input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="网页或服务标题"
+                className="h-8 text-xs font-medium"
+              />
+              <div className="flex items-center justify-between text-[10px] text-[var(--nm-text-3)]">
+                <span>
+                  {metaLoading
+                    ? '正在本地化抓取图标与简介...'
+                    : iconType === 'fetched' && iconValue.startsWith('/assets/')
+                      ? '图标已本地化缓存'
+                      : previewImgSrc
+                        ? '已识别站点图标'
+                        : '首字徽章兜底'}
+                </span>
+                {detectedNet ? (
+                  <Badge active={detectedNet === 'lan'}>
+                    {detectedNet === 'lan' ? '已自动识别为内网 (LAN)' : '已自动识别为外网 (WAN)'}
+                  </Badge>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          {/* 双链路地址：自动分流外网 WAN / 内网 LAN */}
+          <div className="space-y-2">
+            <div>
+              <label htmlFor="pop-wan" className="mb-1 block text-[11px] text-[var(--nm-text-3)]">
+                外网地址（WAN URL）
+              </label>
+              <Input
+                id="pop-wan"
+                value={urlWan}
+                onChange={(e) => setUrlWan(e.target.value)}
+                placeholder="https://example.com"
+                className="h-8 font-mono-num text-xs"
+              />
+            </div>
+            <div>
+              <label htmlFor="pop-lan" className="mb-1 block text-[11px] text-[var(--nm-text-3)]">
+                内网地址（LAN URL，可选，公开态物理脱敏）
+              </label>
+              <Input
+                id="pop-lan"
+                value={urlLan}
+                onChange={(e) => setUrlLan(e.target.value)}
+                placeholder="http://192.168.1.10:8080"
+                className="h-8 font-mono-num text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <Select
+              value={groupId}
+              onChange={(e) => setGroupId(e.target.value)}
+              className="h-8 text-xs"
+            >
+              <option value="">杂物箱 / 未分类</option>
+              {orderedGroups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.label}
+                </option>
+              ))}
+            </Select>
+            <Select
+              value={visibility}
+              onChange={(e) => setVisibility(e.target.value as BookmarkVisibility)}
+              className="h-8 text-xs"
+            >
+              <option value="private">私密</option>
+              <option value="inherit">跟随分组</option>
+              <option value="public">公开</option>
+            </Select>
+          </div>
+
+          <Input
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="简介描述（自动识别页面描述，或点 AI 补全）"
+            className="h-8 text-xs"
+          />
+
+          <Input
+            value={tagsText}
+            onChange={(e) => setTagsText(e.target.value)}
+            placeholder="标签（逗号分隔，如 AI, 自托管）"
+            className="h-8 text-xs"
+          />
+
+          <Input
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="私人备注（可选，仅管理员可见）"
+            className="h-8 text-xs"
+          />
+
+          <div className="flex items-center justify-between rounded-lg border border-[var(--nm-border)] px-2.5 py-1.5 text-[11px] text-[var(--nm-text-2)]">
+            <span className="inline-flex items-center gap-1.5">
+              <Pin className="h-3 w-3 stroke-[1.5] text-[var(--nm-accent)]" />
+              <span>置顶至启动台</span>
+            </span>
+            <Switch checked={isPinned} onCheckedChange={setIsPinned} />
+          </div>
+
+          {status === 'error' ? (
+            <p className="text-[11px] text-[var(--nm-negative)]">{errorMsg}</p>
+          ) : null}
+
+          <div className="flex items-center justify-between pt-1">
+            <button
+              type="button"
+              onClick={() => browser.runtime.openOptionsPage()}
+              className="cursor-pointer text-xs text-[var(--nm-text-3)] hover:text-[var(--nm-text)]"
+            >
+              连接与同步设置
+            </button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleSave}
+              disabled={status === 'saving' || !title.trim() || (!urlWan.trim() && !urlLan.trim())}
+            >
+              {status === 'saved' ? (
+                <>
+                  <Check className="h-3.5 w-3.5 stroke-[1.5]" />
+                  已保存
+                </>
+              ) : existingMatch ? (
+                '更新书签'
+              ) : (
+                '立即保存'
+              )}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <div className="space-y-2.5">
+          <p className="text-[11px] text-[var(--nm-text-3)]">
+            AI 自动去重、清洗标题、归类并生成本次调研合集（已默认排除库中重复页）：
+          </p>
+          <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border border-[var(--nm-border)] p-1.5">
+            {windowTabs.map((tab) => {
+              const checked = selectedTabUrls.includes(tab.url);
+              return (
+                <label
+                  key={tab.id}
+                  className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11px] hover:bg-[var(--nm-raised)]"
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) =>
+                      setSelectedTabUrls((prev) =>
+                        e.target.checked ? [...prev, tab.url] : prev.filter((u) => u !== tab.url),
+                      )
+                    }
+                    className="accent-[var(--nm-accent)]"
+                  />
+                  <span className="min-w-0 flex-1 truncate text-[var(--nm-text)]">{tab.title}</span>
+                  {tab.isDuplicate ? <Badge>已收藏</Badge> : null}
+                </label>
+              );
+            })}
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[var(--nm-text-2)]">
+            <input
+              type="checkbox"
+              checked={createShareGroup}
+              onChange={(e) => setCreateShareGroup(e.target.checked)}
+              className="accent-[var(--nm-accent)]"
+            />
+            <span>打包为独立调研合集并生成团队分享链接</span>
+          </label>
+
+          {sessionResult ? (
+            <div className="space-y-1.5 rounded-lg border border-[var(--nm-accent)]/40 bg-[var(--nm-accent-soft)] p-2.5 text-[11px] text-[var(--nm-accent-ink)]">
+              <div>
+                合集「{sessionResult.collectionName}」已归档 {sessionResult.savedCount} 条
+                {sessionResult.skippedDuplicates > 0
+                  ? `（跳过 ${sessionResult.skippedDuplicates} 条重复）`
+                  : ''}
+              </div>
+              {sessionResult.shareUrl ? (
+                <button
+                  type="button"
+                  onClick={() => navigator.clipboard?.writeText(sessionResult.shareUrl!)}
+                  className="inline-flex cursor-pointer items-center gap-1 underline"
+                >
+                  <Share2 className="h-3 w-3" />
+                  <span>点击复制合集分享链接</span>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {errorMsg ? <p className="text-[11px] text-[var(--nm-negative)]">{errorMsg}</p> : null}
+
+          <div className="flex items-center justify-between pt-1">
+            <span className="text-[11px] text-[var(--nm-text-3)] font-mono-num">
+              已选 {selectedTabUrls.length} / {windowTabs.length}
+            </span>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={selectedTabUrls.length === 0 || aiLoading}
+              onClick={handleOrganizeSession}
+            >
+              {aiLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Bot className="h-3.5 w-3.5 stroke-[1.5]" />
+              )}
+              <span>{aiLoading ? 'AI 归档中...' : 'AI 一键收纳'}</span>
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <PopupApp />
+  </StrictMode>,
+);
