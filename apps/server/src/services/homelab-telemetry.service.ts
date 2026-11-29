@@ -3,6 +3,7 @@ import {
   HomelabTelemetryConfigSchema,
   type HomelabTelemetrySnapshot,
   type TelemetryProvider,
+  isBlockedCloudMetadataHost,
 } from '@navimark/shared';
 import { eq } from 'drizzle-orm';
 import { request } from 'undici';
@@ -11,6 +12,21 @@ import { systemSettings } from '../db/schema.js';
 import { decryptSecret } from './crypto.service.js';
 
 let cachedTelemetry: { expiresAt: number; snapshot: HomelabTelemetrySnapshot } | null = null;
+
+export function clearTelemetryCache(): void {
+  cachedTelemetry = null;
+}
+
+export function validateTelemetryEndpointUrl(rawUrl: string): URL {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('遥测端点仅支持 http/https 协议');
+  }
+  if (isBlockedCloudMetadataHost(parsed.hostname)) {
+    throw new Error(`SSRF_BLOCKED: 禁止访问云元数据地址 ${parsed.hostname}`);
+  }
+  return parsed;
+}
 
 export function readTelemetryConfig(): HomelabTelemetryConfigDTO {
   const row = db
@@ -90,6 +106,7 @@ export async function fetchHomelabTelemetry(): Promise<HomelabTelemetrySnapshot 
   }
 
   try {
+    validateTelemetryEndpointUrl(cfg.endpointUrl);
     const headers: Record<string, string> = { accept: 'application/json' };
     if (cfg.apiToken) {
       headers.authorization = `Bearer ${cfg.apiToken}`;
@@ -101,7 +118,10 @@ export async function fetchHomelabTelemetry(): Promise<HomelabTelemetrySnapshot 
       headersTimeout: 4000,
       bodyTimeout: 4000,
     });
-    if (res.statusCode < 200 || res.statusCode >= 300) return null;
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      await res.body.dump().catch(() => {});
+      return null;
+    }
 
     const payload = (await res.body.json()) as Record<string, unknown>;
     const snapshot = parseTelemetryPayload(cfg.provider, payload);

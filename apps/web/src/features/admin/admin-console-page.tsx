@@ -273,31 +273,33 @@ export function AdminConsolePage() {
       ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="nm-topbar sticky top-0 z-20 flex h-14 items-center justify-between px-4 lg:px-6">
-          <div className="flex items-center gap-2.5">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="lg:hidden"
-              aria-label="打开管理菜单"
-              onClick={() => setMobileMenuOpen(true)}
-            >
-              <Menu className="h-4 w-4 stroke-[1.5]" />
-            </Button>
-            <span className="text-sm font-medium text-[var(--nm-text)]">
-              {activeNavMeta?.label ?? '管理控制台'}
-            </span>
-          </div>
+        <header className="nm-topbar sticky top-0 z-20">
+          <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between px-4 lg:px-6">
+            <div className="flex items-center gap-2.5">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="lg:hidden"
+                aria-label="打开管理菜单"
+                onClick={() => setMobileMenuOpen(true)}
+              >
+                <Menu className="h-4 w-4 stroke-[1.5]" />
+              </Button>
+              <span className="text-sm font-medium text-[var(--nm-text)]">
+                {activeNavMeta?.label ?? '管理控制台'}
+              </span>
+            </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <ThemeSwitcher />
-            <div
-              data-tip={`当前管理员：${authQuery.data?.user?.username ?? 'Admin'}`}
-              data-tip-align="end"
-              aria-label={`当前管理员：${authQuery.data?.user?.username ?? 'Admin'}`}
-              className="nm-tip flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--nm-border)] bg-[var(--nm-surface)] text-xs font-semibold text-[var(--nm-accent-ink)] font-mono-num"
-            >
-              {(authQuery.data?.user?.username ?? 'A').slice(0, 1).toUpperCase()}
+            <div className="flex shrink-0 items-center gap-2">
+              <ThemeSwitcher />
+              <div
+                data-tip={`当前管理员：${authQuery.data?.user?.username ?? 'Admin'}`}
+                data-tip-align="end"
+                aria-label={`当前管理员：${authQuery.data?.user?.username ?? 'Admin'}`}
+                className="nm-tip flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--nm-border)] bg-[var(--nm-surface)] text-xs font-semibold text-[var(--nm-accent-ink)] font-mono-num"
+              >
+                {(authQuery.data?.user?.username ?? 'A').slice(0, 1).toUpperCase()}
+              </div>
             </div>
           </div>
         </header>

@@ -19,7 +19,7 @@ import {
   Pin,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type * as React from 'react';
 
 export interface BookmarkCardItem {
@@ -36,6 +36,7 @@ export interface BookmarkCardItem {
   healthCheckEnabled?: boolean;
   healthStatus?: HealthStatus;
   healthLatencyMs?: number | null;
+  createdAt?: string;
   tags: Array<{ id: string; name: string }>;
 }
 
@@ -77,14 +78,31 @@ export function BookmarkIndexCard({
   onRecordClick,
 }: BookmarkIndexCardProps) {
   const [copied, setCopied] = useState(false);
+  const [popoverVisible, setPopoverVisible] = useState(false);
   const [popoverPlacement, setPopoverPlacement] = useState<{
     vertical: 'bottom' | 'top';
     align: 'start' | 'end';
   }>({ vertical: 'bottom', align: 'start' });
+  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
     disabled: !sortable || batchMode,
   });
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isDragging) {
+      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+      setPopoverVisible(false);
+    }
+  }, [isDragging]);
 
   const effectiveRoute = isOwnerView ? activeRoute : 'wan';
   const primaryHref = resolveBookmarkTargetUrl(item, effectiveRoute, false);
@@ -92,13 +110,40 @@ export function BookmarkIndexCard({
   const summaryText = item.aiSummary || item.description;
   const enterDelay = `${Math.min(index, 8) * 32}ms`;
 
-  const updatePopoverPlacement = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const vertical: 'bottom' | 'top' = rect.bottom + 190 > window.innerHeight ? 'top' : 'bottom';
+  const updatePopoverPlacement = (el: HTMLElement) => {
+    const rect = el.getBoundingClientRect();
+    const vertical: 'bottom' | 'top' = rect.bottom + 200 > window.innerHeight ? 'top' : 'bottom';
     const align: 'start' | 'end' = rect.left + 288 > window.innerWidth ? 'end' : 'start';
     setPopoverPlacement((prev) =>
       prev.vertical === vertical && prev.align === align ? prev : { vertical, align },
     );
+  };
+
+  const handleCardEnter = (e: React.MouseEvent<HTMLDivElement>) => {
+    updatePopoverPlacement(e.currentTarget);
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = setTimeout(() => {
+      setPopoverVisible(true);
+    }, 220);
+  };
+
+  const handleCardLeave = () => {
+    if (hoverTimerRef.current) {
+      clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setPopoverVisible(false);
+  };
+
+  const handleCardFocus = (e: React.FocusEvent<HTMLDivElement>) => {
+    updatePopoverPlacement(e.currentTarget);
+    setPopoverVisible(true);
+  };
+
+  const handleCardBlur = (e: React.FocusEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      handleCardLeave();
+    }
   };
 
   const dragStyle: React.CSSProperties = {
@@ -130,7 +175,8 @@ export function BookmarkIndexCard({
     e.stopPropagation();
     navigator.clipboard?.writeText(primaryHref);
     setCopied(true);
-    setTimeout(() => setCopied(false), 1400);
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => setCopied(false), 1400);
   };
 
   const handleAltOpen = (e: React.MouseEvent) => {
@@ -246,16 +292,17 @@ export function BookmarkIndexCard({
   const linkTarget = openInNewTab ? '_blank' : '_self';
   const linkRel = openInNewTab ? 'noopener noreferrer' : undefined;
 
-  const hoverPopover = !isDragging ? (
-    <BookmarkHoverPopover
-      item={item}
-      summaryText={summaryText}
-      primaryHref={primaryHref}
-      effectiveRoute={effectiveRoute}
-      isOwnerView={isOwnerView}
-      placement={popoverPlacement}
-    />
-  ) : null;
+  const hoverPopover =
+    popoverVisible && !isDragging ? (
+      <BookmarkHoverPopover
+        item={item}
+        summaryText={summaryText}
+        primaryHref={primaryHref}
+        effectiveRoute={effectiveRoute}
+        isOwnerView={isOwnerView}
+        placement={popoverPlacement}
+      />
+    ) : null;
 
   // 置顶常用：图标在上、标题在下的紧凑磁贴布局
   if (layout === 'pinned-tile') {
@@ -263,26 +310,29 @@ export function BookmarkIndexCard({
       <div
         ref={setNodeRef}
         style={dragStyle}
-        onMouseEnter={updatePopoverPlacement}
-        className="group relative hover:z-30 focus-within:z-30"
+        onMouseEnter={handleCardEnter}
+        onMouseLeave={handleCardLeave}
+        onFocus={handleCardFocus}
+        onBlur={handleCardBlur}
+        className="group relative hover:z-10 focus-within:z-10"
       >
         <a
           href={primaryHref}
           target={linkTarget}
           rel={linkRel}
           onClick={handleLinkClick}
-          className={`nm-ws-card nm-card-enter flex flex-col items-center justify-center gap-2 rounded-xl px-2.5 py-3 text-center ${selectedRing} ${flashClass}`}
+          className={`nm-ws-card nm-card-enter flex flex-col items-center justify-center gap-1.5 rounded-xl px-1.5 py-2.5 text-center sm:gap-2 sm:px-2.5 sm:py-3 ${selectedRing} ${flashClass}`}
         >
           {batchMode ? (
             <input
               type="checkbox"
               checked={selected}
               readOnly
-              className="absolute left-2 top-2 h-3.5 w-3.5 accent-[var(--nm-accent)]"
+              className="absolute left-1.5 top-1.5 h-3.5 w-3.5 accent-[var(--nm-accent)] sm:left-2 sm:top-2"
             />
           ) : null}
           <IconSocket item={item} size="lg" />
-          <span className="w-full truncate text-xs font-medium leading-tight text-[var(--nm-text)]">
+          <span className="w-full truncate text-[11px] font-medium leading-tight text-[var(--nm-text)] sm:text-xs">
             {item.title}
           </span>
         </a>
@@ -297,8 +347,11 @@ export function BookmarkIndexCard({
       <div
         ref={setNodeRef}
         style={dragStyle}
-        onMouseEnter={updatePopoverPlacement}
-        className="group relative hover:z-30 focus-within:z-30"
+        onMouseEnter={handleCardEnter}
+        onMouseLeave={handleCardLeave}
+        onFocus={handleCardFocus}
+        onBlur={handleCardBlur}
+        className="group relative hover:z-10 focus-within:z-10"
       >
         <a
           href={primaryHref}
@@ -333,8 +386,11 @@ export function BookmarkIndexCard({
       <div
         ref={setNodeRef}
         style={dragStyle}
-        onMouseEnter={updatePopoverPlacement}
-        className="group relative hover:z-30 focus-within:z-30"
+        onMouseEnter={handleCardEnter}
+        onMouseLeave={handleCardLeave}
+        onFocus={handleCardFocus}
+        onBlur={handleCardBlur}
+        className="group relative hover:z-10 focus-within:z-10"
       >
         <div
           className={`nm-ws-card nm-card-enter flex h-[48px] items-center justify-between gap-4 rounded-xl px-3.5 ${selectedRing} ${flashClass}`}
@@ -365,7 +421,6 @@ export function BookmarkIndexCard({
             ) : null}
           </a>
           <div className="flex shrink-0 items-center gap-3">
-            {quickActions}
             {isOwnerView && item.healthCheckEnabled ? (
               <StatusReadout
                 status={item.healthStatus ?? 'unknown'}
@@ -376,6 +431,9 @@ export function BookmarkIndexCard({
             <span className="text-xs text-[var(--nm-text-3)] font-mono-num">{displayHost}</span>
           </div>
         </div>
+        {quickActions ? (
+          <div className="absolute right-2.5 top-1/2 z-10 -translate-y-1/2">{quickActions}</div>
+        ) : null}
         {hoverPopover}
       </div>
     );
@@ -386,8 +444,11 @@ export function BookmarkIndexCard({
     <div
       ref={setNodeRef}
       style={dragStyle}
-      onMouseEnter={updatePopoverPlacement}
-      className="group relative hover:z-30 focus-within:z-30"
+      onMouseEnter={handleCardEnter}
+      onMouseLeave={handleCardLeave}
+      onFocus={handleCardFocus}
+      onBlur={handleCardBlur}
+      className="group relative hover:z-10 focus-within:z-10"
     >
       <a
         href={primaryHref}
@@ -524,20 +585,22 @@ function IconSocket({
 }) {
   const boxClass =
     size === 'lg'
-      ? 'h-12 w-12 rounded-[13px]'
+      ? 'h-10 w-10 rounded-[11px] sm:h-11 sm:w-11 sm:rounded-[12px]'
       : size === 'sm'
         ? 'h-8 w-8 rounded-[9px]'
         : 'h-10 w-10 rounded-[11px]';
 
   const imgMaskClass =
     size === 'lg'
-      ? 'h-9 w-9 rounded-[9px]'
+      ? 'h-7 w-7 rounded-[7px] sm:h-8 sm:w-8 sm:rounded-[8px]'
       : size === 'sm'
         ? 'h-6 w-6 rounded-[6px]'
         : 'h-7 w-7 rounded-[7px]';
 
-  const glyphClass = size === 'lg' ? 'h-6 w-6' : size === 'sm' ? 'h-4 w-4' : 'h-5 w-5';
-  const letterClass = size === 'lg' ? 'text-base' : size === 'sm' ? 'text-xs' : 'text-sm';
+  const glyphClass =
+    size === 'lg' ? 'h-5 w-5 sm:h-5.5 sm:w-5.5' : size === 'sm' ? 'h-4 w-4' : 'h-5 w-5';
+  const letterClass =
+    size === 'lg' ? 'text-sm sm:text-base' : size === 'sm' ? 'text-xs' : 'text-sm';
 
   return (
     <span

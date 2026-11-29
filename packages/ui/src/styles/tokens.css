@@ -707,6 +707,8 @@ body,
   z-index: 70;
   width: calc(100% - 2rem);
   max-width: 32rem;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
   transform: translate(-50%, -50%);
   animation: nmModalFadeIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -742,17 +744,27 @@ body,
     inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
-/* 图标按钮轻量悬停提示（160ms 淡入，支持右对齐防视口裁切） */
+/* 图标按钮轻量悬停提示（仅在悬停/聚焦时渲染，避免静态伪元素撑大滚动区） */
 .nm-tip {
   position: relative;
 }
 
+@keyframes nmTipFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .nm-tip::after {
   content: attr(data-tip);
+  display: none;
   position: absolute;
   top: calc(100% + 7px);
   left: 50%;
-  transform: translateX(-50%) translateY(-2px);
+  transform: translateX(-50%);
   padding: 4px 8px;
   border-radius: 6px;
   background: var(--nm-text);
@@ -762,80 +774,75 @@ body,
   line-height: 1.35;
   white-space: nowrap;
   pointer-events: none;
-  opacity: 0;
   z-index: 80;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
-  transition:
-    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .nm-tip[data-tip-align="end"]::after {
   left: auto;
   right: 0;
-  transform: translateY(-2px);
+  transform: none;
 }
 
 .nm-tip[data-tip-align="start"]::after {
   left: 0;
   right: auto;
-  transform: translateY(-2px);
+  transform: none;
 }
 
 .nm-tip[data-tip-pos="top"]::after {
   top: auto;
   bottom: calc(100% + 7px);
-  transform: translateX(-50%) translateY(2px);
+  transform: translateX(-50%);
 }
 
 .nm-tip[data-tip-pos="top"][data-tip-align="start"]::after,
 .nm-tip[data-tip-pos="top"][data-tip-align="end"]::after {
-  transform: translateY(2px);
+  transform: none;
 }
 
 .nm-tip:hover::after,
 .nm-tip:focus-visible::after {
-  opacity: 1;
-  transform: translateX(-50%) translateY(0);
-}
-
-.nm-tip[data-tip-align="end"]:hover::after,
-.nm-tip[data-tip-align="end"]:focus-visible::after,
-.nm-tip[data-tip-align="start"]:hover::after,
-.nm-tip[data-tip-align="start"]:focus-visible::after {
-  transform: translateY(0);
+  display: block;
+  animation: nmTipFadeIn 140ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nm-tip::after,
+  .nm-tip:hover::after,
+  .nm-tip:focus-visible::after,
   .nm-card-popover {
-    transition: none !important;
+    animation: none !important;
   }
 }
 
-/* 书签卡片悬停解释卡（220ms 防误触延迟入场，离开瞬间隐藏，绝不闪烁） */
+/* 书签卡片悬停解释卡（按需挂载入场动画，彻底避免底行卡片在页面底部撑出空白滚动区） */
+@keyframes nmPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nmPopoverInTop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .nm-card-popover {
   pointer-events: none;
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(4px);
-  transition:
-    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
-    transform 150ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
-    visibility 0ms linear 150ms;
+  animation: nmPopoverIn 150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .nm-card-popover[data-vertical="top"] {
-  transform: translateY(-4px);
-}
-
-.group:hover > .nm-card-popover,
-.group:focus-within > .nm-card-popover {
-  opacity: 1;
-  visibility: visible;
-  transform: translateY(0);
-  transition:
-    opacity 160ms cubic-bezier(0.22, 1, 0.36, 1) 220ms,
-    transform 160ms cubic-bezier(0.22, 1, 0.36, 1) 220ms,
-    visibility 0ms linear 220ms;
+  animation: nmPopoverInTop 150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

@@ -55,7 +55,7 @@ export function ShareGroupPage() {
     shareQuery.error.code === 'SHARE_PASSWORD_REQUIRED';
 
   return (
-    <div className="mx-auto min-h-screen max-w-5xl p-4 sm:p-6">
+    <div className="mx-auto min-h-screen max-w-5xl overflow-x-clip p-4 sm:p-6">
       <header className="mb-8 flex items-center justify-between border-b border-[var(--nm-border)] pb-4">
         <div className="flex items-center gap-2.5">
           <Share2 className="h-4 w-4 stroke-[1.5] text-[var(--nm-accent)]" />
@@ -114,7 +114,7 @@ export function ShareGroupPage() {
           {shareQuery.error.message}
         </div>
       ) : (
-        <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-2 md:gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-4 gap-2 sm:grid-cols-4 sm:gap-2.5 md:grid-cols-2 md:gap-4 lg:grid-cols-3">
           {(shareQuery.data?.bookmarks ?? []).map((bm, idx) => (
             <BookmarkIndexCard
               key={bm.id}

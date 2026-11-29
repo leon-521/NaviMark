@@ -24,12 +24,29 @@ export interface WriteAuditLogInput {
 const MAX_STORED_LOGS = 5000;
 let writeCounter = 0;
 
+function serializeAuditDetail(detail: Record<string, unknown> | null | undefined): string | null {
+  if (!detail) return null;
+  const serialized = JSON.stringify(detail);
+  if (serialized.length <= 4000) return serialized;
+  const compact: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(detail)) {
+    if (typeof value === 'string' && value.length > 600) {
+      compact[key] = `${value.slice(0, 600)}…`;
+    } else {
+      compact[key] = value;
+    }
+  }
+  const compactSerialized = JSON.stringify(compact);
+  if (compactSerialized.length <= 4000) return compactSerialized;
+  return JSON.stringify({ truncated: true, preview: serialized.slice(0, 3800) });
+}
+
 /**
  * 安全写入操作审查/错误日志（绝不因日志落盘异常中断正常业务请求）
  */
 export function writeAuditLog(input: WriteAuditLogInput): void {
   try {
-    const detailJson = input.detail ? JSON.stringify(input.detail).slice(0, 4000) : null;
+    const detailJson = serializeAuditDetail(input.detail);
     db.insert(auditLogs)
       .values({
         id: `log_${crypto.randomUUID()}`,
@@ -172,6 +189,11 @@ export const auditTrailMiddleware = createMiddleware<{ Variables: AppVariables }
     const method = c.req.method.toUpperCase();
     const reqPath = c.req.path;
     const status = c.res.status;
+
+    // 若已由 globalErrorHandler 记录（SSRF 403 或未捕获 500），避免同一请求重复写入两条日志
+    if (c.error && (c.error.message.startsWith('SSRF_BLOCKED:') || status >= 500)) {
+      return;
+    }
 
     // 跳过高频低价值埋点与无噪声的匿名初始检测
     if (reqPath.endsWith('/click')) return;

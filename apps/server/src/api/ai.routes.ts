@@ -93,8 +93,17 @@ aiRoutes.post('/models', async (c) => {
 
   const stored = readStoredAiConfig();
   const baseUrl = input.baseUrl || stored?.baseUrl;
+  const normalizedInputBase = input.baseUrl?.replace(/\/+$/, '');
+  const normalizedStoredBase = stored?.baseUrl.replace(/\/+$/, '');
+  const canReuseStoredKey =
+    Boolean(stored?.apiKey) &&
+    (!normalizedInputBase || normalizedInputBase === normalizedStoredBase);
   const apiKey =
-    input.apiKey !== undefined && input.apiKey.length > 0 ? input.apiKey : stored?.apiKey;
+    input.apiKey !== undefined && input.apiKey.length > 0
+      ? input.apiKey
+      : canReuseStoredKey
+        ? stored?.apiKey
+        : undefined;
 
   if (!baseUrl) {
     return c.json(
@@ -110,6 +119,18 @@ aiRoutes.post('/models', async (c) => {
     const models = await fetchAiProviderModels({ baseUrl, apiKey });
     return c.json({ ok: true, data: { models } });
   } catch (err) {
+    if (err instanceof Error && err.message.startsWith('SSRF_BLOCKED:')) {
+      throw err;
+    }
+    if (err instanceof Error && err.message.includes('http:// 或 https://')) {
+      return c.json(
+        {
+          ok: false,
+          error: { code: API_ERROR_CODES.VALIDATION_ERROR, message: err.message },
+        },
+        400,
+      );
+    }
     return c.json(
       {
         ok: false,
@@ -419,22 +440,24 @@ aiRoutes.post('/batch-organize/commit', async (c) => {
     appliedCount += 1;
   }
 
-  // 落盘单次批量操作回滚快照
-  db.insert(systemSettings)
-    .values({
-      key: 'ai_last_batch_rollback',
-      valueJson: JSON.stringify({ savedAt: now, entries: rollbackEntries }),
-      isEncrypted: false,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: systemSettings.key,
-      set: {
+  // 仅当实际有改动时落盘回滚快照，避免 0 条提交覆盖上一次有效回滚状态
+  if (rollbackEntries.length > 0) {
+    db.insert(systemSettings)
+      .values({
+        key: 'ai_last_batch_rollback',
         valueJson: JSON.stringify({ savedAt: now, entries: rollbackEntries }),
+        isEncrypted: false,
         updatedAt: now,
-      },
-    })
-    .run();
+      })
+      .onConflictDoUpdate({
+        target: systemSettings.key,
+        set: {
+          valueJson: JSON.stringify({ savedAt: now, entries: rollbackEntries }),
+          updatedAt: now,
+        },
+      })
+      .run();
+  }
 
   return c.json({ ok: true, data: { appliedCount } });
 });
@@ -779,11 +802,18 @@ aiRoutes.post('/architect/apply-group-split', async (c) => {
     }
 
     if (sub.bookmarkIds.length > 0) {
-      db.update(bookmarks)
+      const res = db
+        .update(bookmarks)
         .set({ groupId: existingSub.id, updatedAt: now })
-        .where(and(inArray(bookmarks.id, sub.bookmarkIds), isNull(bookmarks.deletedAt)))
+        .where(
+          and(
+            eq(bookmarks.groupId, parent.id),
+            inArray(bookmarks.id, sub.bookmarkIds),
+            isNull(bookmarks.deletedAt),
+          ),
+        )
         .run();
-      movedBookmarks += sub.bookmarkIds.length;
+      movedBookmarks += res.changes;
     }
   }
 
@@ -1105,21 +1135,22 @@ aiRoutes.post('/organize-tabs', async (c) => {
 
     let targetGroupId = collectionGroupId;
     if (!targetGroupId) {
-      targetGroupId = groupByName.get(item.suggestedGroup) ?? null;
-      if (!targetGroupId && item.suggestedGroup.trim()) {
+      const cleanGroupName = item.suggestedGroup.trim();
+      targetGroupId = cleanGroupName ? (groupByName.get(cleanGroupName) ?? null) : null;
+      if (!targetGroupId && cleanGroupName) {
         const gid = `grp_${crypto.randomUUID()}`;
         db.insert(groups)
           .values({
             id: gid,
             parentId: null,
-            name: item.suggestedGroup.trim(),
+            name: cleanGroupName,
             sortOrder: groupByName.size,
             visibility: 'private',
             createdAt: now,
             updatedAt: now,
           })
           .run();
-        groupByName.set(item.suggestedGroup.trim(), gid);
+        groupByName.set(cleanGroupName, gid);
         targetGroupId = gid;
       }
     }

@@ -119,8 +119,8 @@ export function TodoWidget() {
       </form>
 
       {list.length > 0 ? (
-        <div className="max-h-24 space-y-1 overflow-y-auto pr-1">
-          {list.slice(0, 6).map((item) => (
+        <div className="max-h-28 space-y-1 overflow-y-auto pr-1">
+          {list.map((item) => (
             <div
               key={item.id}
               className="group flex items-center justify-between gap-2 text-xs text-[var(--nm-text-2)]"
@@ -145,7 +145,7 @@ export function TodoWidget() {
                 type="button"
                 aria-label="删除待办"
                 onClick={() => deleteMutation.mutate(item.id)}
-                className="cursor-pointer opacity-0 text-[var(--nm-text-3)] hover:text-[var(--nm-negative)] group-hover:opacity-100"
+                className="cursor-pointer opacity-100 text-[var(--nm-text-3)] transition-opacity hover:text-[var(--nm-negative)] focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
               >
                 <Trash2 className="h-3 w-3 stroke-[1.5]" />
               </button>

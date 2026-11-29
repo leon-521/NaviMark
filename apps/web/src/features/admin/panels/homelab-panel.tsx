@@ -78,7 +78,10 @@ export function HomelabPanel() {
       setTelToken('');
       setTelSaved(true);
       setTimeout(() => setTelSaved(false), 2000);
-      await queryClient.invalidateQueries({ queryKey: ['switchboard-telemetry'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['switchboard-telemetry'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-settings'] }),
+      ]);
     },
   });
 

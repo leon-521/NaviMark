@@ -17,17 +17,19 @@ import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt } from 'drizzle-
 import { Hono } from 'hono';
 import { EnvHttpProxyAgent, request } from 'undici';
 import { z } from 'zod';
-import { db } from '../db/index.js';
+import { db, sqlite } from '../db/index.js';
 import { auditLogs, bookmarks, groups, syncCursors, systemSettings, tags } from '../db/schema.js';
 import { reloadHealthCheckSchedule } from '../jobs/scheduler.js';
 import { type AppVariables, requireOwnerMiddleware } from '../middleware/auth.js';
-import { classifyBookmarkWithAi } from '../services/ai-engine.service.js';
+import { classifyBookmarkWithAi, validateAiBaseUrl } from '../services/ai-engine.service.js';
 import { decryptSecret, encryptSecret, maskSecret } from '../services/crypto.service.js';
 import { removeBookmarkFts, upsertBookmarkFts } from '../services/fts.service.js';
 import { probeBookmarkHealth } from '../services/health-checker.service.js';
 import {
+  clearTelemetryCache,
   fetchHomelabTelemetry,
   readTelemetryConfig,
+  validateTelemetryEndpointUrl,
 } from '../services/homelab-telemetry.service.js';
 import { fetchFaviconForUrl, fetchUrlMetadata } from '../services/metadata-fetcher.service.js';
 import { loadTagMapForBookmarks } from './bookmarks.routes.js';
@@ -291,83 +293,100 @@ opsRoutes.post('/sync/push', async (c) => {
   const now = new Date().toISOString();
   const appliedIds: Array<{ localIndex: number; serverId: string }> = [];
 
-  for (let i = 0; i < input.upserts.length; i += 1) {
-    const item = input.upserts[i]!;
-    const canonical = normalizeUrl(item.urlWan ?? item.urlLan ?? '');
+  const existingGroupIds = new Set(
+    db
+      .select({ id: groups.id })
+      .from(groups)
+      .where(isNull(groups.deletedAt))
+      .all()
+      .map((g) => g.id),
+  );
+  const resolveSafeGroupId = (gid: string | null | undefined): string | null => {
+    if (!gid) return null;
+    return existingGroupIds.has(gid) ? gid : null;
+  };
 
-    const existing = item.id
-      ? db.select().from(bookmarks).where(eq(bookmarks.id, item.id)).get()
-      : canonical
-        ? db
-            .select()
-            .from(bookmarks)
-            .where(and(eq(bookmarks.normalizedUrl, canonical), isNull(bookmarks.deletedAt)))
-            .get()
-        : undefined;
+  const runSyncTx = sqlite.transaction(() => {
+    for (let i = 0; i < input.upserts.length; i += 1) {
+      const item = input.upserts[i]!;
+      const canonical = normalizeUrl(item.urlWan ?? item.urlLan ?? '');
 
-    if (existing) {
-      // Last-Write-Wins：仅当客户端修改时间较新时覆盖；未传出的 groupId / urlWan / urlLan 保留服务端原值防止被擦除
-      const incomingMs = Date.parse(item.updatedAt);
-      const existingMs = Date.parse(existing.updatedAt);
-      const isNewer =
-        !Number.isNaN(incomingMs) && !Number.isNaN(existingMs)
-          ? incomingMs >= existingMs
-          : item.updatedAt >= existing.updatedAt;
-      if (isNewer) {
-        const nextUrlWan = item.urlWan !== undefined ? item.urlWan : existing.urlWan;
-        const nextUrlLan = item.urlLan !== undefined ? item.urlLan : existing.urlLan;
-        const nextGroupId = item.groupId !== undefined ? item.groupId : existing.groupId;
-        db.update(bookmarks)
-          .set({
+      const existing = item.id
+        ? db.select().from(bookmarks).where(eq(bookmarks.id, item.id)).get()
+        : canonical
+          ? db
+              .select()
+              .from(bookmarks)
+              .where(and(eq(bookmarks.normalizedUrl, canonical), isNull(bookmarks.deletedAt)))
+              .get()
+          : undefined;
+
+      if (existing) {
+        // Last-Write-Wins：仅当客户端修改时间较新时覆盖；校验 groupId 存在防止外键 500；updatedAt 写入服务端时间保证其它客户端增量拉取不漏数据
+        const incomingMs = Date.parse(item.updatedAt);
+        const existingMs = Date.parse(existing.updatedAt);
+        const isNewer =
+          !Number.isNaN(incomingMs) && !Number.isNaN(existingMs)
+            ? incomingMs >= existingMs
+            : item.updatedAt >= existing.updatedAt;
+        if (isNewer) {
+          const nextUrlWan = item.urlWan !== undefined ? item.urlWan : existing.urlWan;
+          const nextUrlLan = item.urlLan !== undefined ? item.urlLan : existing.urlLan;
+          const nextGroupId =
+            item.groupId !== undefined ? resolveSafeGroupId(item.groupId) : existing.groupId;
+          db.update(bookmarks)
+            .set({
+              title: item.title,
+              urlWan: nextUrlWan,
+              urlLan: nextUrlLan,
+              normalizedUrl: normalizeUrl(nextUrlWan ?? nextUrlLan ?? '') || existing.normalizedUrl,
+              description: item.description ?? existing.description,
+              notes: item.notes ?? existing.notes,
+              groupId: nextGroupId,
+              deletedAt: null,
+              updatedAt: now,
+            })
+            .where(eq(bookmarks.id, existing.id))
+            .run();
+          upsertBookmarkFts(existing.id);
+        }
+        appliedIds.push({ localIndex: i, serverId: existing.id });
+      } else {
+        const id = `bm_${crypto.randomUUID()}`;
+        db.insert(bookmarks)
+          .values({
+            id,
+            groupId: resolveSafeGroupId(item.groupId),
             title: item.title,
-            urlWan: nextUrlWan,
-            urlLan: nextUrlLan,
-            normalizedUrl: normalizeUrl(nextUrlWan ?? nextUrlLan ?? '') || existing.normalizedUrl,
-            description: item.description ?? existing.description,
-            notes: item.notes ?? existing.notes,
-            groupId: nextGroupId,
-            deletedAt: null,
-            updatedAt: item.updatedAt,
+            urlWan: item.urlWan ?? null,
+            urlLan: item.urlLan ?? null,
+            normalizedUrl: canonical || null,
+            description: item.description ?? null,
+            notes: item.notes ?? null,
+            iconType: 'letter',
+            iconValue: item.title.slice(0, 1).toUpperCase(),
+            visibility: item.visibility,
+            createdAt: now,
+            updatedAt: now,
           })
-          .where(eq(bookmarks.id, existing.id))
           .run();
-        upsertBookmarkFts(existing.id);
+        upsertBookmarkFts(id);
+        appliedIds.push({ localIndex: i, serverId: id });
       }
-      appliedIds.push({ localIndex: i, serverId: existing.id });
-    } else {
-      const id = `bm_${crypto.randomUUID()}`;
-      db.insert(bookmarks)
-        .values({
-          id,
-          groupId: item.groupId ?? null,
-          title: item.title,
-          urlWan: item.urlWan ?? null,
-          urlLan: item.urlLan ?? null,
-          normalizedUrl: canonical || null,
-          description: item.description ?? null,
-          notes: item.notes ?? null,
-          iconType: 'letter',
-          iconValue: item.title.slice(0, 1).toUpperCase(),
-          visibility: item.visibility,
-          createdAt: now,
-          updatedAt: item.updatedAt,
-        })
-        .run();
-      upsertBookmarkFts(id);
-      appliedIds.push({ localIndex: i, serverId: id });
     }
-  }
 
-  // 所有同步触发的删除均走软删除（30 天回收站）
-  if (input.deleteIds.length > 0) {
-    db.update(bookmarks)
-      .set({ deletedAt: now, updatedAt: now })
-      .where(inArray(bookmarks.id, input.deleteIds))
-      .run();
-    for (const delId of input.deleteIds) {
-      removeBookmarkFts(delId);
+    // 所有同步触发的删除均走软删除（30 天回收站）
+    if (input.deleteIds.length > 0) {
+      db.update(bookmarks)
+        .set({ deletedAt: now, updatedAt: now })
+        .where(inArray(bookmarks.id, input.deleteIds))
+        .run();
+      for (const delId of input.deleteIds) {
+        removeBookmarkFts(delId);
+      }
     }
-  }
+  });
+  runSyncTx();
 
   db.insert(syncCursors)
     .values({
@@ -520,6 +539,25 @@ opsRoutes.get('/settings', (c) => {
 
 opsRoutes.put('/settings/telemetry', async (c) => {
   const input = HomelabTelemetryConfigSchema.parse(await c.req.json());
+  if (input.endpointUrl) {
+    try {
+      validateTelemetryEndpointUrl(input.endpointUrl);
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('SSRF_BLOCKED:')) {
+        throw err;
+      }
+      return c.json(
+        {
+          ok: false,
+          error: {
+            code: API_ERROR_CODES.VALIDATION_ERROR,
+            message: err instanceof Error ? err.message : '遥测端点 URL 不合法',
+          },
+        },
+        400,
+      );
+    }
+  }
   const prev = readTelemetryConfig();
   const tokenToSave = input.apiToken !== undefined ? input.apiToken : prev.apiToken;
   const now = new Date().toISOString();
@@ -551,6 +589,7 @@ opsRoutes.put('/settings/telemetry', async (c) => {
     })
     .run();
 
+  clearTelemetryCache();
   return c.json({ ok: true, data: { saved: true } });
 });
 
@@ -672,6 +711,23 @@ opsRoutes.put('/settings/site', async (c) => {
 
 opsRoutes.put('/settings/ai', async (c) => {
   const body = AiProviderConfigInputSchema.parse(await c.req.json());
+  try {
+    validateAiBaseUrl(body.baseUrl);
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('SSRF_BLOCKED:')) {
+      throw err;
+    }
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: API_ERROR_CODES.VALIDATION_ERROR,
+          message: err instanceof Error ? err.message : 'Base URL 不合法',
+        },
+      },
+      400,
+    );
+  }
   const prevRow = db
     .select()
     .from(systemSettings)
@@ -684,9 +740,22 @@ opsRoutes.put('/settings/ai', async (c) => {
     encryptedApiKey = encryptSecret(body.apiKey);
     plainKeyForMask = body.apiKey;
   } else if (prevRow) {
-    const prev = JSON.parse(prevRow.valueJson) as { encryptedApiKey: string };
-    encryptedApiKey = prev.encryptedApiKey;
-    plainKeyForMask = decryptSecret(prev.encryptedApiKey);
+    try {
+      const prev = JSON.parse(prevRow.valueJson) as { encryptedApiKey: string };
+      encryptedApiKey = prev.encryptedApiKey;
+      plainKeyForMask = decryptSecret(prev.encryptedApiKey);
+    } catch {
+      return c.json(
+        {
+          ok: false,
+          error: {
+            code: API_ERROR_CODES.VALIDATION_ERROR,
+            message: '已保存的 API Key 解密失败（APP_SECRET 可能已变更），请重新填写 API Key',
+          },
+        },
+        400,
+      );
+    }
   } else {
     return c.json(
       {
@@ -841,7 +910,7 @@ function readLocalAppVersion(): string {
       // try next
     }
   }
-  return '0.1.4';
+  return '0.1.5';
 }
 
 function compareSemver(remote: string, local: string): number {

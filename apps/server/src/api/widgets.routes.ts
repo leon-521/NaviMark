@@ -242,9 +242,11 @@ async function fetchFromWttr(
   city: string,
   displayName: string,
   dispatcher: Agent | EnvHttpProxyAgent,
+  signal: AbortSignal,
 ): Promise<WeatherPayload> {
   const res = await request(`https://wttr.in/${encodeURIComponent(city)}?format=j1&lang=zh`, {
     dispatcher,
+    signal,
     headers: { 'user-agent': 'NaviMark/0.1 (+https://github.com/leon-521/NaviMark)' },
     headersTimeout: 4500,
     bodyTimeout: 4500,
@@ -281,11 +283,13 @@ async function fetchFromWttr(
 async function fetchFromMetNo(
   coords: { name: string; lat: number; lon: number },
   dispatcher: Agent | EnvHttpProxyAgent,
+  signal: AbortSignal,
 ): Promise<WeatherPayload> {
   const res = await request(
     `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${coords.lat.toFixed(4)}&lon=${coords.lon.toFixed(4)}`,
     {
       dispatcher,
+      signal,
       headers: {
         'user-agent': 'NaviMark/0.1 (https://github.com/leon-521/NaviMark)',
       },
@@ -331,12 +335,13 @@ async function fetchFromOpenMeteo(
   city: string,
   builtinCoords: { name: string; lat: number; lon: number } | undefined,
   dispatcher: Agent | EnvHttpProxyAgent,
+  signal: AbortSignal,
 ): Promise<WeatherPayload> {
   let loc = builtinCoords;
   if (!loc) {
     const geoRes = await request(
       `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=zh&format=json`,
-      { dispatcher, headersTimeout: 4500, bodyTimeout: 4500 },
+      { dispatcher, signal, headersTimeout: 4500, bodyTimeout: 4500 },
     );
     if (geoRes.statusCode !== 200) {
       await geoRes.body.dump().catch(() => {});
@@ -354,7 +359,7 @@ async function fetchFromOpenMeteo(
 
   const meteoRes = await request(
     `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,weather_code`,
-    { dispatcher, headersTimeout: 4500, bodyTimeout: 4500 },
+    { dispatcher, signal, headersTimeout: 4500, bodyTimeout: 4500 },
   );
   if (meteoRes.statusCode !== 200) {
     await meteoRes.body.dump().catch(() => {});
@@ -406,15 +411,16 @@ export async function fetchCityWeather(cityInput: string): Promise<WeatherPayloa
   const builtin = BUILTIN_CITY_COORDS[cacheKey] ?? BUILTIN_CITY_COORDS[rawCity.toLowerCase()];
   const displayName = builtin?.name ?? normalizedCity;
   const dispatcher = createWeatherDispatcher();
+  const ac = new AbortController();
 
   try {
-    // 多源并发竞速（met.no + wttr.in + open-meteo），最快返回的有效结果胜出
+    // 多源并发竞速（met.no + wttr.in + open-meteo），最快返回的有效结果胜出，胜出后立即中止慢源
     const tasks: Array<Promise<WeatherPayload>> = [
-      fetchFromWttr(normalizedCity, displayName, dispatcher),
-      fetchFromOpenMeteo(normalizedCity, builtin, dispatcher),
+      fetchFromWttr(normalizedCity, displayName, dispatcher, ac.signal),
+      fetchFromOpenMeteo(normalizedCity, builtin, dispatcher, ac.signal),
     ];
     if (builtin) {
-      tasks.unshift(fetchFromMetNo(builtin, dispatcher));
+      tasks.unshift(fetchFromMetNo(builtin, dispatcher, ac.signal));
     }
 
     const winner = await Promise.any(tasks);
@@ -426,6 +432,15 @@ export async function fetchCityWeather(cityInput: string): Promise<WeatherPayloa
     weatherNegativeCache.delete(cacheKey);
     return winner;
   } catch {
+    if (weatherNegativeCache.size >= 100) {
+      for (const [k, exp] of weatherNegativeCache) {
+        if (exp <= now) weatherNegativeCache.delete(k);
+      }
+      if (weatherNegativeCache.size >= 100) {
+        const oldest = weatherNegativeCache.keys().next().value;
+        if (oldest) weatherNegativeCache.delete(oldest);
+      }
+    }
     weatherNegativeCache.set(cacheKey, now + 3 * 60_000);
     if (cached) {
       return cached.data;
@@ -438,7 +453,8 @@ export async function fetchCityWeather(cityInput: string): Promise<WeatherPayloa
       summary: '暂不可用',
     };
   } finally {
-    await dispatcher.close().catch(() => {});
+    ac.abort();
+    await dispatcher.destroy().catch(() => {});
   }
 }
 
@@ -448,24 +464,33 @@ export async function fetchBingDailyWallpaper() {
   if (bingCache && bingCache.expiresAt > Date.now()) {
     return { url: bingCache.url, copyright: bingCache.copyright };
   }
-  const res = await request(
-    'https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=zh-CN',
-    { headersTimeout: 5000, bodyTimeout: 5000 },
-  );
-  const json = (await res.body.json()) as {
-    images?: Array<{ url: string; copyright: string }>;
-  };
-  const first = json.images?.[0];
-  if (!first) {
-    throw new Error('无法拉取 Bing 每日壁纸');
+  const dispatcher = createWeatherDispatcher();
+  try {
+    const res = await request(
+      'https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=zh-CN',
+      { dispatcher, headersTimeout: 5000, bodyTimeout: 5000 },
+    );
+    if (res.statusCode !== 200) {
+      await res.body.dump().catch(() => {});
+      throw new Error(`Bing 每日壁纸请求失败 (HTTP ${res.statusCode})`);
+    }
+    const json = (await res.body.json()) as {
+      images?: Array<{ url: string; copyright: string }>;
+    };
+    const first = json.images?.[0];
+    if (!first) {
+      throw new Error('无法拉取 Bing 每日壁纸');
+    }
+    const fullUrl = first.url.startsWith('http') ? first.url : `https://www.bing.com${first.url}`;
+    bingCache = {
+      expiresAt: Date.now() + 6 * 60 * 60_000,
+      url: fullUrl,
+      copyright: first.copyright,
+    };
+    return { url: fullUrl, copyright: first.copyright };
+  } finally {
+    await dispatcher.destroy().catch(() => {});
   }
-  const fullUrl = first.url.startsWith('http') ? first.url : `https://www.bing.com${first.url}`;
-  bingCache = {
-    expiresAt: Date.now() + 6 * 60 * 60_000,
-    url: fullUrl,
-    copyright: first.copyright,
-  };
-  return { url: fullUrl, copyright: first.copyright };
 }
 
 export async function saveUploadedImageAsset(

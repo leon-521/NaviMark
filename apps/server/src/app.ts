@@ -25,7 +25,7 @@ function isAllowedCorsOrigin(
   if (origin.startsWith('chrome-extension://') || origin.startsWith('moz-extension://')) {
     return origin;
   }
-  if (env.corsOrigins.includes('*') || env.corsOrigins.includes(origin)) {
+  if (env.corsOrigins.includes(origin)) {
     return origin;
   }
   try {
@@ -152,7 +152,22 @@ export function createApp() {
           .where(and(eq(groups.shareToken, shareMatch[1]), isNull(groups.deletedAt)))
           .get();
         const isExpired = Boolean(shared?.shareExpiresAt && shared.shareExpiresAt < nowIso);
-        if (shared && shared.visibility !== 'private' && !isExpired && !shared.sharePasswordHash) {
+        const parentAccessible = (() => {
+          if (!shared?.parentId) return true;
+          const parent = db
+            .select({ visibility: groups.visibility })
+            .from(groups)
+            .where(and(eq(groups.id, shared.parentId), isNull(groups.deletedAt)))
+            .get();
+          return Boolean(parent && parent.visibility !== 'private');
+        })();
+        if (
+          shared &&
+          shared.visibility !== 'private' &&
+          parentAccessible &&
+          !isExpired &&
+          !shared.sharePasswordHash
+        ) {
           title = `${shared.name} — ${site.siteName}`;
           description = shared.description || `${site.siteName} 精选书签专题分享`;
         }

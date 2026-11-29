@@ -24,7 +24,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     detectOptimalNetworkRoute().then(({ route, latencyMs }) => {
-      setActiveRoute(route, latencyMs);
+      if (route === 'lan') {
+        setActiveRoute(route, latencyMs);
+      }
     });
   }, [setActiveRoute]);
 

@@ -1,24 +1,15 @@
 import type { HomelabNetworkConfigDTO, HomelabTelemetrySnapshot } from '@navimark/shared';
 import { Keycap, StatusReadout } from '@navimark/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Clock, Cpu, ListTodo, Network, RefreshCw, Server } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Cpu, Network, RefreshCw, Server } from 'lucide-react';
+import { useState } from 'react';
 import { apiRequest } from '../../lib/api-client.js';
 import { detectOptimalNetworkRoute } from '../../lib/lan-detector.js';
 import { useUiStore } from '../../lib/ui-store.js';
 import { TodoWidget } from '../widgets/todo-widget.js';
-import { WeatherWidget } from '../widgets/weather-widget.js';
 
-export function SwitchboardStrip({
-  monitoredCount,
-  weatherCity,
-}: {
-  monitoredCount: number;
-  weatherCity?: string;
-}) {
+export function SwitchboardStrip({ monitoredCount }: { monitoredCount: number }) {
   const { activeRoute, probeLatencyMs, setActiveRoute } = useUiStore();
-  const [nowText, setNowText] = useState(() => formatClock(new Date()));
-  const [showTodo, setShowTodo] = useState(false);
   const [probing, setProbing] = useState(false);
 
   const settingsQuery = useQuery({
@@ -41,11 +32,6 @@ export function SwitchboardStrip({
     retry: false,
   });
 
-  useEffect(() => {
-    const timer = setInterval(() => setNowText(formatClock(new Date())), 30_000);
-    return () => clearInterval(timer);
-  }, []);
-
   const triggerProbe = async () => {
     setProbing(true);
     try {
@@ -66,8 +52,8 @@ export function SwitchboardStrip({
 
   return (
     <section
-      aria-label="双链路与系统仪表条"
-      className="mb-8 grid grid-cols-1 gap-3 lg:grid-cols-12"
+      aria-label="双链路与今日待办仪表条"
+      className="mb-6 grid grid-cols-1 gap-3 lg:grid-cols-12"
     >
       {/* 7:5 非对称左槽：LAN/WAN 物理拨动开关 + 自动探测 + 节点健康读数 */}
       <div className="nm-panel flex flex-wrap items-center justify-between gap-4 rounded-xl px-4 py-3 lg:col-span-7">
@@ -144,56 +130,10 @@ export function SwitchboardStrip({
         </div>
       </div>
 
-      {/* 7:5 非对称右槽：精密时钟 + 天气 + 可展开今日待办 */}
-      <div className="nm-panel flex flex-col justify-center gap-2 rounded-xl px-4 py-3 lg:col-span-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Clock className="h-4 w-4 stroke-[1.5] text-[var(--nm-text-3)]" />
-            <div>
-              <div className="text-sm font-medium text-[var(--nm-text)] font-mono-num">
-                {nowText.time}
-              </div>
-              <div className="text-xs text-[var(--nm-text-3)]">{nowText.date}</div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <WeatherWidget city={weatherCity} />
-            <button
-              type="button"
-              data-tip={showTodo ? '收起今日待办' : '展开今日待办'}
-              data-tip-align="end"
-              aria-label={showTodo ? '收起今日待办' : '展开今日待办'}
-              onClick={() => setShowTodo((v) => !v)}
-              className={`nm-tip inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border transition-colors duration-[180ms] ${
-                showTodo
-                  ? 'border-[var(--nm-accent)] bg-[var(--nm-accent-soft)] text-[var(--nm-accent-ink)]'
-                  : 'border-[var(--nm-border)] bg-[var(--nm-raised)] text-[var(--nm-text-2)] hover:border-[var(--nm-border-strong)] hover:text-[var(--nm-text)]'
-              }`}
-            >
-              <ListTodo className="h-4 w-4 stroke-[1.5]" />
-            </button>
-          </div>
-        </div>
-
-        {showTodo ? (
-          <div className="border-t border-[var(--nm-border)] pt-2">
-            <TodoWidget />
-          </div>
-        ) : null}
+      {/* 7:5 非对称右槽：顶部专放今日待办（时间与天气移至右侧栏） */}
+      <div className="nm-panel flex flex-col justify-center rounded-xl px-4 py-3 lg:col-span-5">
+        <TodoWidget />
       </div>
     </section>
   );
-}
-
-function formatClock(date: Date) {
-  const hh = String(date.getHours()).padStart(2, '0');
-  const mm = String(date.getMinutes()).padStart(2, '0');
-  const month = date.getMonth() + 1;
-  const day = date.getDate();
-  const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-  return {
-    time: `${hh}:${mm}`,
-    date: `${month}月${day}日 · ${weekdays[date.getDay()]}`,
-  };
 }

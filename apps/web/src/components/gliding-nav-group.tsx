@@ -37,7 +37,8 @@ export function GlidingNavGroup({
 }) {
   const containerRef = useRef<HTMLElement | null>(null);
   const wasActiveInGroupRef = useRef<boolean>(false);
-  const prevActiveIdRef = useRef<string | null>(null);
+  const prevEffectActiveIdRef = useRef<string | null>(null);
+  const prevRealignKeyRef = useRef<string | undefined>(realignKey);
   const lastRectRef = useRef<IndicatorRect | null>(null);
   const pendingRevealRef = useRef<boolean>(false);
   const [rect, setRect] = useState<IndicatorRect | null>(null);
@@ -88,7 +89,6 @@ export function GlidingNavGroup({
       // 跨组离开：保持坐标原地淡出
       wasActiveInGroupRef.current = false;
       pendingRevealRef.current = false;
-      prevActiveIdRef.current = null;
       setGliding(false);
       setVisible(false);
       return;
@@ -98,7 +98,6 @@ export function GlidingNavGroup({
     if (result.status === 'none') {
       wasActiveInGroupRef.current = false;
       pendingRevealRef.current = false;
-      prevActiveIdRef.current = activeId;
       setGliding(false);
       setVisible(false);
       return;
@@ -107,12 +106,10 @@ export function GlidingNavGroup({
     if (result.status === 'clipped') {
       // 子分类刚触发展开动画、目标尚未露出：暂保持原位，待展开露出后由 rAF 丝滑滑入
       pendingRevealRef.current = true;
-      prevActiveIdRef.current = activeId;
       return;
     }
 
     pendingRevealRef.current = false;
-    prevActiveIdRef.current = activeId;
 
     if (wasActiveInGroupRef.current) {
       // 同组内切换：开启滑动过渡
@@ -133,13 +130,15 @@ export function GlidingNavGroup({
     return undefined;
   }, [activeId, measureTarget, commitRect]);
 
-  // 监听二级手风琴展开/收起及容器尺寸变化：过渡期间逐帧对齐指示器，避免错位或二次拖影
+  // 监听二级手风琴展开/收起及容器尺寸变化：仅在纯布局变化时禁用过渡逐帧跟随，避免中断 210ms 滑动动画
   useEffect(() => {
-    void realignKey;
     const container = containerRef.current;
-    if (!container || !activeId) return;
+    const activeChanged = prevEffectActiveIdRef.current !== activeId;
+    const realignChanged = prevRealignKeyRef.current !== realignKey;
+    prevEffectActiveIdRef.current = activeId;
+    prevRealignKeyRef.current = realignKey;
 
-    const isPureLayoutShift = prevActiveIdRef.current === activeId && !pendingRevealRef.current;
+    if (!container || !activeId) return;
 
     const syncPosition = (allowGlide: boolean) => {
       const result = measureTarget();
@@ -160,24 +159,35 @@ export function GlidingNavGroup({
         return;
       }
 
+      if (!wasActiveInGroupRef.current) {
+        // 容器由隐藏态变为可见态（如移动端拉宽至桌面端）：直接对齐并显现
+        setGliding(false);
+        commitRect(result.rect);
+        setVisible(true);
+        wasActiveInGroupRef.current = true;
+        return;
+      }
+
       if (!allowGlide) {
         setGliding(false);
-      } else if (wasActiveInGroupRef.current) {
+      } else {
         setGliding(true);
       }
       commitRect(result.rect);
     };
 
     let rafId = 0;
-    const startTime = performance.now();
-    const tick = (now: number) => {
-      // 手风琴动画 240ms，持续追踪 320ms 以覆盖完整过渡及末帧布局结算
-      syncPosition(!isPureLayoutShift);
-      if (now - startTime < 320) {
-        rafId = requestAnimationFrame(tick);
-      }
-    };
-    rafId = requestAnimationFrame(tick);
+    if (realignChanged || pendingRevealRef.current) {
+      const startTime = performance.now();
+      const tick = (now: number) => {
+        // 手风琴动画 240ms，持续追踪 320ms 以覆盖完整过渡及末帧布局结算
+        syncPosition(activeChanged);
+        if (now - startTime < 320) {
+          rafId = requestAnimationFrame(tick);
+        }
+      };
+      rafId = requestAnimationFrame(tick);
+    }
 
     const onResize = () => syncPosition(false);
     const ro = new ResizeObserver(onResize);

@@ -388,7 +388,7 @@ export function BookmarkDrawer({
             <div className="flex items-center justify-between">
               <span className="text-xs text-[var(--nm-text-2)]">站点图标</span>
               <div className="flex gap-1">
-                {(['letter', 'iconify', 'fetched'] as const).map((t) => (
+                {(['letter', 'iconify', 'fetched', 'upload'] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
@@ -399,7 +399,13 @@ export function BookmarkDrawer({
                         : 'text-[var(--nm-text-3)] hover:text-[var(--nm-text)]'
                     }`}
                   >
-                    {t === 'letter' ? '首字徽章' : t === 'iconify' ? 'Iconify' : '已抓取'}
+                    {t === 'letter'
+                      ? '首字徽章'
+                      : t === 'iconify'
+                        ? 'Iconify'
+                        : t === 'upload'
+                          ? '已上传'
+                          : '已抓取'}
                   </button>
                 ))}
               </div>
@@ -433,7 +439,7 @@ export function BookmarkDrawer({
             ) : (
               <div className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--nm-border)] bg-[var(--nm-surface)] text-xs font-mono-num">
-                  {iconType === 'fetched' && iconValue ? (
+                  {(iconType === 'fetched' || iconType === 'upload') && iconValue ? (
                     <img src={iconValue} alt="" className="h-4 w-4 object-contain" />
                   ) : (
                     iconValue.slice(0, 1).toUpperCase() ||
@@ -443,7 +449,11 @@ export function BookmarkDrawer({
                 <Input
                   value={iconValue}
                   onChange={(e) => setIconValue(e.target.value)}
-                  placeholder={iconType === 'fetched' ? '/assets/favicons/...' : '首字或缩写'}
+                  placeholder={
+                    iconType === 'fetched' || iconType === 'upload'
+                      ? '/assets/favicons/...'
+                      : '首字或缩写'
+                  }
                 />
               </div>
             )}

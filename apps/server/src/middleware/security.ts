@@ -1,6 +1,7 @@
 import { API_ERROR_CODES } from '@navimark/shared';
 import type { Context, ErrorHandler } from 'hono';
 import { createMiddleware } from 'hono/factory';
+import { HTTPException } from 'hono/http-exception';
 import { ZodError } from 'zod';
 import { env } from '../config/env.js';
 import { writeAuditLog } from '../services/audit-log.service.js';
@@ -25,10 +26,17 @@ function pruneExpiredBuckets(now: number): void {
 
 export function resolveClientIp(c: Context): string {
   if (env.trustProxy) {
-    const xff = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
-    if (xff) return xff;
     const realIp = c.req.header('x-real-ip')?.trim();
     if (realIp) return realIp;
+    const xffHeader = c.req.header('x-forwarded-for');
+    if (xffHeader) {
+      const parts = xffHeader
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const rightmost = parts[parts.length - 1];
+      if (rightmost) return rightmost;
+    }
   }
   const incoming = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)
     ?.incoming;
@@ -88,6 +96,23 @@ export function rateLimitMiddleware(options: { max: number; windowMs: number }) 
 }
 
 export const globalErrorHandler: ErrorHandler = (err, c) => {
+  if (err instanceof HTTPException) {
+    return err.getResponse();
+  }
+
+  if (err instanceof SyntaxError && err.message.toLowerCase().includes('json')) {
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: API_ERROR_CODES.VALIDATION_ERROR,
+          message: '请求体 JSON 格式错误',
+        },
+      },
+      400,
+    );
+  }
+
   if (err instanceof ZodError) {
     return c.json(
       {

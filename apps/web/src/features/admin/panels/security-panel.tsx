@@ -354,6 +354,11 @@ export function SecurityPanel() {
                 className="font-mono-num"
               />
             </div>
+            {disable2faMutation.error ? (
+              <p className="text-xs text-[var(--nm-negative)]">
+                {disable2faMutation.error.message}
+              </p>
+            ) : null}
             <Button
               size="sm"
               variant="secondary"
@@ -372,6 +377,9 @@ export function SecurityPanel() {
               <div>Secret: {totpSetup.secret}</div>
               <div className="mt-1 text-[var(--nm-text-3)]">{totpSetup.otpauthUrl}</div>
             </div>
+            {enable2faMutation.error ? (
+              <p className="text-xs text-[var(--nm-negative)]">{enable2faMutation.error.message}</p>
+            ) : null}
             <div className="flex max-w-xs gap-2">
               <Input
                 value={totpCode}

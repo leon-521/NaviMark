@@ -39,11 +39,13 @@ export function WeatherWidget({ city }: { city?: string }) {
     <span
       data-tip={`当前实时天气：${data.city} ${data.temperatureC}°C ${data.summary}${data.source ? ` (${data.source})` : ''}`}
       data-tip-align="end"
-      className="nm-tip inline-flex items-center gap-1.5 text-xs text-[var(--nm-text-2)]"
+      className="nm-tip inline-flex max-w-full items-center gap-1.5 text-xs text-[var(--nm-text-2)]"
     >
-      <CloudSun className="h-3.5 w-3.5 stroke-[1.5] text-[var(--nm-text-3)]" />
-      <span className="font-medium text-[var(--nm-text)] font-mono-num">{data.temperatureC}°C</span>
-      <span>
+      <CloudSun className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--nm-text-3)]" />
+      <span className="shrink-0 font-medium text-[var(--nm-text)] font-mono-num">
+        {data.temperatureC}°C
+      </span>
+      <span className="truncate">
         {data.city} · {data.summary}
       </span>
     </span>

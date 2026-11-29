@@ -1,6 +1,6 @@
 {
   "name": "navimark",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "NaviMark (星标导航) — 智能书签导航工作台与 Homelab 面板 Monorepo",
   "type": "module",

@@ -22,7 +22,7 @@ import {
 import { embed, generateObject, generateText } from 'ai';
 import * as cheerio from 'cheerio';
 import { eq, isNull } from 'drizzle-orm';
-import { request } from 'undici';
+import { EnvHttpProxyAgent, request } from 'undici';
 import { z } from 'zod';
 import { db, sqlite } from '../db/index.js';
 import { bookmarkEmbeddings, bookmarks, systemSettings } from '../db/schema.js';
@@ -97,20 +97,29 @@ export async function extractPagePlainText(rawUrl: string, maxChars = 1000): Pro
   }
 }
 
+export function validateAiBaseUrl(rawUrl: string): string {
+  const cleanBase = rawUrl.trim().replace(/\/+$/, '');
+  const parsed = new URL(cleanBase);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Base URL 必须以 http:// 或 https:// 开头');
+  }
+  if (isBlockedCloudMetadataHost(parsed.hostname)) {
+    throw new Error('SSRF_BLOCKED: 禁止访问云元数据地址');
+  }
+  return cleanBase;
+}
+
 export async function testAiProviderConnection(
   config: ByokProviderConfig,
 ): Promise<{ latencyMs: number; reply: string }> {
-  const provider = createOpenAICompatible({
-    name: 'navimark-byok',
-    baseURL: config.baseUrl,
-    apiKey: config.apiKey,
-  });
+  const provider = createByokProvider(config);
 
   const start = performance.now();
   const { text } = await generateText({
     model: provider(config.chatModel),
     prompt: 'Reply with OK only.',
     maxTokens: 12,
+    abortSignal: AbortSignal.timeout(20_000),
   });
 
   return {
@@ -126,48 +135,56 @@ export async function fetchAiProviderModels(input: {
   baseUrl: string;
   apiKey?: string;
 }): Promise<string[]> {
-  const cleanBase = input.baseUrl.trim().replace(/\/+$/, '');
-  const parsed = new URL(cleanBase);
-  if (!['http:', 'https:'].includes(parsed.protocol)) {
-    throw new Error('Base URL 必须以 http:// 或 https:// 开头');
-  }
-  if (isBlockedCloudMetadataHost(parsed.hostname)) {
-    throw new Error('SSRF_BLOCKED: 禁止访问云元数据地址');
-  }
+  const cleanBase = validateAiBaseUrl(input.baseUrl);
 
   const headers: Record<string, string> = { accept: 'application/json' };
   if (input.apiKey?.trim()) {
     headers.authorization = `Bearer ${input.apiKey.trim()}`;
   }
 
-  const res = await request(`${cleanBase}/models`, {
-    method: 'GET',
-    headers,
-    headersTimeout: 10_000,
-    bodyTimeout: 10_000,
-  });
+  const hasProxy = Boolean(
+    process.env.HTTPS_PROXY ||
+      process.env.https_proxy ||
+      process.env.HTTP_PROXY ||
+      process.env.http_proxy,
+  );
+  const dispatcher = hasProxy ? new EnvHttpProxyAgent() : undefined;
 
-  if (res.statusCode < 200 || res.statusCode >= 300) {
-    const errText = await res.body.text().catch(() => '');
-    throw new Error(
-      `拉取模型列表失败 (HTTP ${res.statusCode})${errText ? `: ${errText.slice(0, 120)}` : ''}`,
-    );
+  try {
+    const res = await request(`${cleanBase}/models`, {
+      method: 'GET',
+      dispatcher,
+      headers,
+      headersTimeout: 10_000,
+      bodyTimeout: 10_000,
+    });
+
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      const errText = await res.body.text().catch(() => '');
+      throw new Error(
+        `拉取模型列表失败 (HTTP ${res.statusCode})${errText ? `: ${errText.slice(0, 120)}` : ''}`,
+      );
+    }
+
+    const json = (await res.body.json()) as {
+      data?: Array<{ id?: string; name?: string }>;
+      models?: Array<{ id?: string; name?: string }>;
+    };
+
+    const rawList = Array.isArray(json.data)
+      ? json.data
+      : Array.isArray(json.models)
+        ? json.models
+        : [];
+
+    const ids = rawList.map((m) => (m.id ?? m.name ?? '').trim()).filter((id) => id.length > 0);
+
+    return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
+  } finally {
+    if (dispatcher) {
+      await dispatcher.destroy().catch(() => {});
+    }
   }
-
-  const json = (await res.body.json()) as {
-    data?: Array<{ id?: string; name?: string }>;
-    models?: Array<{ id?: string; name?: string }>;
-  };
-
-  const rawList = Array.isArray(json.data)
-    ? json.data
-    : Array.isArray(json.models)
-      ? json.models
-      : [];
-
-  const ids = rawList.map((m) => (m.id ?? m.name ?? '').trim()).filter((id) => id.length > 0);
-
-  return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
 }
 
 export async function classifyBookmarkWithAi(
@@ -464,21 +481,34 @@ export async function runHybridSemanticSearch(
     }
   }
 
-  // 2. 向量语义召回（若配置了 Embedding 模型且库中有向量）
+  // 2. 向量语义召回（若配置了 Embedding 模型且库中有未删除书签的向量）
   let vectorIds: string[] = [];
   const aiConfig = readStoredAiConfig();
   if (aiConfig?.embeddingModel) {
-    const storedVecs = db.select().from(bookmarkEmbeddings).all();
+    const storedVecs = db
+      .select({
+        bookmarkId: bookmarkEmbeddings.bookmarkId,
+        vector: bookmarkEmbeddings.vector,
+      })
+      .from(bookmarkEmbeddings)
+      .innerJoin(bookmarks, eq(bookmarkEmbeddings.bookmarkId, bookmarks.id))
+      .where(isNull(bookmarks.deletedAt))
+      .all();
     if (storedVecs.length > 0) {
       try {
         const queryVec = await generateEmbeddingVector(aiConfig, query);
         if (queryVec) {
-          vectorIds = storedVecs
-            .map((row) => ({
-              bookmarkId: row.bookmarkId,
-              sim: cosineSimilarity(queryVec, JSON.parse(row.vector) as number[]),
-            }))
-            .filter((r) => r.sim > 0.25)
+          const scored: Array<{ bookmarkId: string; sim: number }> = [];
+          for (const row of storedVecs) {
+            try {
+              const parsedVec = JSON.parse(row.vector) as number[];
+              const sim = cosineSimilarity(queryVec, parsedVec);
+              if (sim > 0.25) scored.push({ bookmarkId: row.bookmarkId, sim });
+            } catch {
+              // 跳过损坏的单条向量记录，避免影响其余语义召回
+            }
+          }
+          vectorIds = scored
             .sort((a, b) => b.sim - a.sim)
             .slice(0, limit * 2)
             .map((r) => r.bookmarkId);
@@ -497,9 +527,10 @@ export async function runHybridSemanticSearch(
 // 多标签页收纳、Homelab 服务指纹识别与自然语言待办拆解
 // ============================================================================
 function createByokProvider(config: ByokProviderConfig) {
+  const safeBaseUrl = validateAiBaseUrl(config.baseUrl);
   return createOpenAICompatible({
     name: 'navimark-byok',
-    baseURL: config.baseUrl,
+    baseURL: safeBaseUrl,
     apiKey: config.apiKey,
   });
 }
