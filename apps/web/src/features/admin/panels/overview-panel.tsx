@@ -18,6 +18,7 @@ import {
   Database,
   ExternalLink,
   FolderTree,
+  Github,
   Globe,
   HardDrive,
   ImageDown,
@@ -29,6 +30,7 @@ import {
   Pin,
   Plus,
   RefreshCw,
+  ScrollText,
   Shield,
   Tags,
   Trash2,
@@ -108,6 +110,41 @@ export function OverviewPanel({
     queryKey: ['ai-status'],
     queryFn: () => apiRequest<{ configured: boolean; model?: string }>('/api/v1/ai/status'),
     staleTime: 60_000,
+  });
+
+  const versionQuery = useQuery({
+    queryKey: ['admin-app-version'],
+    queryFn: () =>
+      apiRequest<{
+        projectName: string;
+        repoSlug: string;
+        repoUrl: string;
+        currentVersion: string;
+        latestVersion: string | null;
+        hasUpdate: boolean;
+        releaseUrl: string | null;
+        checkedAt: string;
+        checkError: string | null;
+      }>('/api/v1/ops/version'),
+    staleTime: 10 * 60_000,
+  });
+
+  const checkVersionMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{
+        projectName: string;
+        repoSlug: string;
+        repoUrl: string;
+        currentVersion: string;
+        latestVersion: string | null;
+        hasUpdate: boolean;
+        releaseUrl: string | null;
+        checkedAt: string;
+        checkError: string | null;
+      }>('/api/v1/ops/version?refresh=1'),
+    onSuccess: (fresh) => {
+      queryClient.setQueryData(['admin-app-version'], fresh);
+    },
   });
 
   const triggerBackupMutation = useMutation({
@@ -679,8 +716,96 @@ export function OverviewPanel({
         {/* 系统状态与快捷功能入口 */}
         <section className="nm-panel flex flex-col justify-between gap-4 rounded-xl p-4 lg:col-span-5">
           <div>
-            <h2 className="mb-3 text-sm font-semibold text-[var(--nm-text)]">系统运行状态</h2>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[var(--nm-text)]">系统运行状态</h2>
+              <button
+                type="button"
+                data-tip="立即检查 GitHub 最新版本"
+                data-tip-align="end"
+                aria-label="检查更新"
+                disabled={checkVersionMutation.isPending}
+                onClick={() => checkVersionMutation.mutate()}
+                className="nm-tip inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--nm-text-3)] transition-colors hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)] disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 stroke-[1.5] ${checkVersionMutation.isPending ? 'animate-spin' : ''}`}
+                />
+              </button>
+            </div>
             <div className="space-y-2.5 text-xs">
+              {/* 项目版本与 GitHub 仓库对照卡片 */}
+              <div className="space-y-2 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)]/35 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <a
+                      href={versionQuery.data?.repoUrl ?? 'https://github.com/leon-521/NaviMark'}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-tip="打开 GitHub 开源仓库 (leon-521/NaviMark)"
+                      data-tip-align="start"
+                      aria-label="GitHub 仓库地址"
+                      className="nm-tip inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--nm-border)] bg-[var(--nm-surface)] text-[var(--nm-text)] transition-colors hover:border-[var(--nm-accent)] hover:text-[var(--nm-accent-ink)]"
+                    >
+                      <Github className="h-3.5 w-3.5 stroke-[1.5]" />
+                    </a>
+                    <div className="min-w-0">
+                      <a
+                        href={versionQuery.data?.repoUrl ?? 'https://github.com/leon-521/NaviMark'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-medium text-[var(--nm-text)] hover:text-[var(--nm-accent-ink)] hover:underline"
+                      >
+                        <span>{versionQuery.data?.projectName ?? 'NaviMark'}</span>
+                        <ExternalLink className="h-3 w-3 stroke-[1.5] opacity-70" />
+                      </a>
+                      <div className="truncate text-[10px] text-[var(--nm-text-3)] font-mono-num">
+                        {versionQuery.data?.repoSlug ?? 'leon-521/NaviMark'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {versionQuery.data?.hasUpdate ? (
+                    <a
+                      href={
+                        versionQuery.data.releaseUrl ??
+                        'https://github.com/leon-521/NaviMark/releases'
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-tip={`发现新版本 v${versionQuery.data.latestVersion}，点击查看更新日志`}
+                      data-tip-align="end"
+                      className="nm-tip"
+                    >
+                      <Badge active>有新版本 v{versionQuery.data.latestVersion}</Badge>
+                    </a>
+                  ) : versionQuery.data?.latestVersion ? (
+                    <span
+                      data-tip="当前运行版本已与 GitHub 最新版本一致"
+                      data-tip-align="end"
+                      className="nm-tip inline-flex items-center gap-1 rounded-full border border-[var(--nm-positive)]/35 bg-[var(--nm-positive)]/10 px-2 py-0.5 text-[10px] font-medium text-[var(--nm-positive)]"
+                    >
+                      已是最新
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-[var(--nm-text-3)]">
+                      {versionQuery.isLoading ? '检查中...' : '离线/待检测'}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between border-t border-[var(--nm-border)]/70 pt-1.5 text-[11px] text-[var(--nm-text-3)] font-mono-num">
+                  <span>本地版本：v{versionQuery.data?.currentVersion ?? '0.1.2'}</span>
+                  <span>
+                    远端最新：
+                    {versionQuery.data?.latestVersion
+                      ? `v${versionQuery.data.latestVersion}`
+                      : versionQuery.data?.checkError
+                        ? '获取失败'
+                        : '—'}
+                  </span>
+                </div>
+              </div>
+
               <div className="flex items-center justify-between rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)]/35 px-3 py-2">
                 <div className="flex items-center gap-2 text-[var(--nm-text-2)]">
                   <Bot className="h-4 w-4 stroke-[1.5]" />
@@ -688,8 +813,10 @@ export function OverviewPanel({
                 </div>
                 <button
                   type="button"
+                  data-tip="前往配置或测试 AI 引擎"
+                  data-tip-align="end"
                   onClick={() => onNavigateTab('ai')}
-                  className="cursor-pointer"
+                  className="nm-tip cursor-pointer"
                 >
                   <Badge active={Boolean(aiStatusQuery.data?.configured)}>
                     {aiStatusQuery.data?.configured ? '已配置就绪' : '未配置 · 去接入'}
@@ -745,9 +872,9 @@ export function OverviewPanel({
                 onClick={() => onNavigateTab('homelab')}
               />
               <QuickNavButton
-                icon={<Globe className="h-3.5 w-3.5 stroke-[1.5]" />}
-                label="站点与页脚"
-                onClick={() => onNavigateTab('site')}
+                icon={<ScrollText className="h-3.5 w-3.5 stroke-[1.5]" />}
+                label="审查与日志"
+                onClick={() => onNavigateTab('logs')}
               />
               <QuickNavButton
                 icon={<Shield className="h-3.5 w-3.5 stroke-[1.5]" />}

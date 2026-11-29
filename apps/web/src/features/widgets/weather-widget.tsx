@@ -2,20 +2,33 @@ import { useQuery } from '@tanstack/react-query';
 import { CloudSun } from 'lucide-react';
 import { apiRequest } from '../../lib/api-client.js';
 
+interface WeatherData {
+  available?: boolean;
+  city: string;
+  temperatureC: number | null;
+  summary: string;
+  source?: string;
+}
+
 export function WeatherWidget({ city }: { city?: string }) {
   const weatherQuery = useQuery({
     queryKey: ['widget-weather', city ?? 'default'],
     queryFn: () =>
-      apiRequest<{ city: string; temperatureC: number; summary: string }>(
+      apiRequest<WeatherData>(
         `/api/v1/ops/weather${city ? `?city=${encodeURIComponent(city)}` : ''}`,
       ),
     staleTime: 25 * 60_000,
     retry: false,
   });
 
-  if (weatherQuery.isError || !weatherQuery.data) {
+  const data = weatherQuery.data;
+  if (weatherQuery.isError || !data || data.available === false || data.temperatureC === null) {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs text-[var(--nm-text-3)]">
+      <span
+        data-tip="实时天气暂不可用（可在后台外观设置调整城市或检查网络）"
+        data-tip-align="end"
+        className="nm-tip inline-flex items-center gap-1.5 text-xs text-[var(--nm-text-3)]"
+      >
         <CloudSun className="h-3.5 w-3.5 stroke-[1.5]" />
         <span>天气待同步</span>
       </span>
@@ -23,13 +36,15 @@ export function WeatherWidget({ city }: { city?: string }) {
   }
 
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--nm-text-2)]">
+    <span
+      data-tip={`当前实时天气：${data.city} ${data.temperatureC}°C ${data.summary}${data.source ? ` (${data.source})` : ''}`}
+      data-tip-align="end"
+      className="nm-tip inline-flex items-center gap-1.5 text-xs text-[var(--nm-text-2)]"
+    >
       <CloudSun className="h-3.5 w-3.5 stroke-[1.5] text-[var(--nm-text-3)]" />
-      <span className="font-medium text-[var(--nm-text)] font-mono-num">
-        {weatherQuery.data.temperatureC}°C
-      </span>
+      <span className="font-medium text-[var(--nm-text)] font-mono-num">{data.temperatureC}°C</span>
       <span>
-        {weatherQuery.data.city} · {weatherQuery.data.summary}
+        {data.city} · {data.summary}
       </span>
     </span>
   );

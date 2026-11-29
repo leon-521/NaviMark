@@ -23,6 +23,7 @@ import {
   diagnoseDeadLinkWithAi,
   enrichBookmarkMetadataWithAi,
   extractPagePlainText,
+  fetchAiProviderModels,
   identifyHomelabService,
   mergeBookmarkSummaryWithAi,
   organizeBrowserTabsWithAi,
@@ -79,6 +80,47 @@ aiRoutes.post('/test', async (c) => {
   }
   const result = await testAiProviderConnection(cfg);
   return c.json({ ok: true, data: result });
+});
+
+// 拉取兼容接口提供的模型列表（允许在保存前直接使用表单输入的 Base URL 与 Key 拉取）
+aiRoutes.post('/models', async (c) => {
+  const input = z
+    .object({
+      baseUrl: z.string().trim().url('请输入合法的 Base URL').optional(),
+      apiKey: z.string().trim().optional(),
+    })
+    .parse(await c.req.json().catch(() => ({})));
+
+  const stored = readStoredAiConfig();
+  const baseUrl = input.baseUrl || stored?.baseUrl;
+  const apiKey =
+    input.apiKey !== undefined && input.apiKey.length > 0 ? input.apiKey : stored?.apiKey;
+
+  if (!baseUrl) {
+    return c.json(
+      {
+        ok: false,
+        error: { code: API_ERROR_CODES.VALIDATION_ERROR, message: '请先填写 OpenAI 兼容 Base URL' },
+      },
+      400,
+    );
+  }
+
+  try {
+    const models = await fetchAiProviderModels({ baseUrl, apiKey });
+    return c.json({ ok: true, data: { models } });
+  } catch (err) {
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: 'AI_MODELS_FETCH_FAILED',
+          message: err instanceof Error ? err.message : '无法拉取模型列表',
+        },
+      },
+      502,
+    );
+  }
 });
 
 // 3. 单条智能分类、打标签与摘要推荐

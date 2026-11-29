@@ -694,38 +694,72 @@ function GroupRow({
         <Button
           variant="ghost"
           size="icon"
+          className="nm-tip"
+          data-tip="移至同级首位"
+          data-tip-pos="top"
           disabled={!canUp || isSavingOrder}
           onClick={onMoveToTop}
-          title="移至同级首位"
+          aria-label="移至同级首位"
         >
           <ArrowUpToLine className="h-3.5 w-3.5 stroke-[1.5]" />
         </Button>
         <Button
           variant="ghost"
           size="icon"
+          className="nm-tip"
+          data-tip="上移"
+          data-tip-pos="top"
           disabled={!canUp || isSavingOrder}
           onClick={onMoveUp}
-          title="上移"
+          aria-label="上移"
         >
           <ArrowUp className="h-3.5 w-3.5 stroke-[1.5]" />
         </Button>
         <Button
           variant="ghost"
           size="icon"
+          className="nm-tip"
+          data-tip="下移"
+          data-tip-pos="top"
           disabled={!canDown || isSavingOrder}
           onClick={onMoveDown}
-          title="下移"
+          aria-label="下移"
         >
           <ArrowDown className="h-3.5 w-3.5 stroke-[1.5]" />
         </Button>
         <span className="mx-0.5 h-3.5 w-px bg-[var(--nm-border)]" aria-hidden="true" />
-        <Button variant="ghost" size="icon" onClick={onConfigureShare} title="配置加密分享链接">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="nm-tip"
+          data-tip="配置加密分享链接"
+          data-tip-pos="top"
+          onClick={onConfigureShare}
+          aria-label="配置加密分享链接"
+        >
           <Share2 className="h-3.5 w-3.5 stroke-[1.5]" />
         </Button>
-        <Button variant="ghost" size="icon" onClick={onEdit} title="编辑">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="nm-tip"
+          data-tip="编辑分组与图标"
+          data-tip-pos="top"
+          onClick={onEdit}
+          aria-label="编辑分组与图标"
+        >
           <Pencil className="h-3.5 w-3.5 stroke-[1.5]" />
         </Button>
-        <Button variant="ghost" size="icon" onClick={onDelete} title="删除分组（子书签移至杂物箱）">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="nm-tip"
+          data-tip="删除分组（子书签移至杂物箱）"
+          data-tip-pos="top"
+          data-tip-align="end"
+          onClick={onDelete}
+          aria-label="删除分组"
+        >
           <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
         </Button>
       </div>

@@ -119,6 +119,57 @@ export async function testAiProviderConnection(
   };
 }
 
+/**
+ * 从任意 OpenAI 兼容服务端拉取可用模型列表（支持 /v1/models 与 Ollama 兼容格式）
+ */
+export async function fetchAiProviderModels(input: {
+  baseUrl: string;
+  apiKey?: string;
+}): Promise<string[]> {
+  const cleanBase = input.baseUrl.trim().replace(/\/+$/, '');
+  const parsed = new URL(cleanBase);
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    throw new Error('Base URL 必须以 http:// 或 https:// 开头');
+  }
+  if (isBlockedCloudMetadataHost(parsed.hostname)) {
+    throw new Error('SSRF_BLOCKED: 禁止访问云元数据地址');
+  }
+
+  const headers: Record<string, string> = { accept: 'application/json' };
+  if (input.apiKey?.trim()) {
+    headers.authorization = `Bearer ${input.apiKey.trim()}`;
+  }
+
+  const res = await request(`${cleanBase}/models`, {
+    method: 'GET',
+    headers,
+    headersTimeout: 10_000,
+    bodyTimeout: 10_000,
+  });
+
+  if (res.statusCode < 200 || res.statusCode >= 300) {
+    const errText = await res.body.text().catch(() => '');
+    throw new Error(
+      `拉取模型列表失败 (HTTP ${res.statusCode})${errText ? `: ${errText.slice(0, 120)}` : ''}`,
+    );
+  }
+
+  const json = (await res.body.json()) as {
+    data?: Array<{ id?: string; name?: string }>;
+    models?: Array<{ id?: string; name?: string }>;
+  };
+
+  const rawList = Array.isArray(json.data)
+    ? json.data
+    : Array.isArray(json.models)
+      ? json.models
+      : [];
+
+  const ids = rawList.map((m) => (m.id ?? m.name ?? '').trim()).filter((id) => id.length > 0);
+
+  return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
+}
+
 export async function classifyBookmarkWithAi(
   config: ByokProviderConfig,
   input: {

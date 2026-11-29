@@ -317,7 +317,7 @@ function NewTabApp() {
   );
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [showTagBar, setShowTagBar] = useState(true);
-  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null);
   const [groupByCategory, setGroupByCategory] = useState(true);
   const [perCategoryLimit, setPerCategoryLimit] = useState(8);
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
@@ -479,8 +479,7 @@ function NewTabApp() {
   const pinnedBookmarks = useMemo(() => bookmarks.filter((b) => b.isPinned), [bookmarks]);
   const inboxCount = useMemo(() => bookmarks.filter((b) => b.groupId === null).length, [bookmarks]);
 
-  const filteredBookmarks = useMemo(() => {
-    const q = ragMode ? '' : query.trim().toLowerCase();
+  const groupScopedBookmarks = useMemo(() => {
     const selectedChildIds =
       selectedGroupId !== 'all' && selectedGroupId !== 'pinned' && selectedGroupId !== 'inbox'
         ? new Set((childrenByParent.get(selectedGroupId) ?? []).map((c) => c.id))
@@ -498,6 +497,33 @@ function NewTabApp() {
       ) {
         return false;
       }
+      return true;
+    });
+  }, [bookmarks, selectedGroupId, childrenByParent]);
+
+  const scopedTags = useMemo(() => {
+    if (selectedGroupId === 'all') return allTags;
+    const map = new Map<string, { id: string; name: string; count: number }>();
+    for (const bm of groupScopedBookmarks) {
+      for (const t of bm.tags ?? []) {
+        const prev = map.get(t.name);
+        if (prev) prev.count += 1;
+        else map.set(t.name, { id: t.id, name: t.name, count: 1 });
+      }
+    }
+    return [...map.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [selectedGroupId, allTags, groupScopedBookmarks]);
+
+  useEffect(() => {
+    if (selectedTag && !scopedTags.some((t) => t.name === selectedTag)) {
+      setSelectedTag(null);
+    }
+  }, [selectedTag, scopedTags]);
+
+  const filteredBookmarks = useMemo(() => {
+    const q = ragMode ? '' : query.trim().toLowerCase();
+
+    return groupScopedBookmarks.filter((bm) => {
       if (selectedTag && !(bm.tags ?? []).some((t) => t.name === selectedTag)) {
         return false;
       }
@@ -516,7 +542,7 @@ function NewTabApp() {
       }
       return true;
     });
-  }, [bookmarks, selectedGroupId, selectedTag, query, ragMode, childrenByParent]);
+  }, [groupScopedBookmarks, selectedTag, query, ragMode]);
 
   const categorizedSections = useMemo(() => {
     const byGroup = new Map<string, PrivateBookmarkDTO[]>();
@@ -649,7 +675,10 @@ function NewTabApp() {
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setSelectedGroupId(id)}
+                  onClick={() => {
+                    setExpandedGroupId(null);
+                    setSelectedGroupId(id);
+                  }}
                   className={`flex h-8 w-full cursor-pointer items-center justify-between rounded-lg px-2.5 text-[13px] transition-colors duration-[180ms] ${
                     active
                       ? 'border border-[var(--nm-accent)]/35 bg-[var(--nm-accent-soft)] font-medium text-[var(--nm-text)]'
@@ -686,12 +715,18 @@ function NewTabApp() {
               {topLevelGroups.map((grp) => {
                 const children = childrenByParent.get(grp.id) ?? [];
                 const hasChildren = children.length > 0;
-                const isOpen = expandedGroups[grp.id] ?? false;
+                const isOpen = expandedGroupId === grp.id;
                 const childIds = new Set(children.map((c) => c.id));
                 const count = bookmarks.filter(
                   (b) => b.groupId === grp.id || (b.groupId !== null && childIds.has(b.groupId)),
                 ).length;
-                const active = selectedGroupId === grp.id;
+                const active =
+                  selectedGroupId === grp.id ||
+                  (!isOpen &&
+                    selectedGroupId !== 'all' &&
+                    selectedGroupId !== 'pinned' &&
+                    selectedGroupId !== 'inbox' &&
+                    childIds.has(selectedGroupId));
 
                 return (
                   <div key={grp.id}>
@@ -699,9 +734,10 @@ function NewTabApp() {
                       {hasChildren ? (
                         <button
                           type="button"
+                          aria-expanded={isOpen}
                           aria-label={`展开或收起 ${grp.name}`}
                           onClick={() =>
-                            setExpandedGroups((prev) => ({ ...prev, [grp.id]: !isOpen }))
+                            setExpandedGroupId((prev) => (prev === grp.id ? null : grp.id))
                           }
                           className="mr-0.5 cursor-pointer rounded p-1 text-[var(--nm-text-3)] hover:text-[var(--nm-text)]"
                         >
@@ -712,7 +748,18 @@ function NewTabApp() {
                       ) : null}
                       <button
                         type="button"
-                        onClick={() => setSelectedGroupId(grp.id)}
+                        onClick={() => {
+                          if (hasChildren) {
+                            if (selectedGroupId === grp.id && expandedGroupId === grp.id) {
+                              setExpandedGroupId(null);
+                            } else {
+                              setExpandedGroupId(grp.id);
+                            }
+                          } else {
+                            setExpandedGroupId(null);
+                          }
+                          setSelectedGroupId(grp.id);
+                        }}
                         className={`flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-between rounded-lg px-2.5 text-[13px] transition-colors duration-[180ms] ${
                           active
                             ? 'border border-[var(--nm-accent)]/35 bg-[var(--nm-accent-soft)] font-medium text-[var(--nm-text)]'
@@ -747,37 +794,42 @@ function NewTabApp() {
 
                     {hasChildren ? (
                       <div className={`nm-subgroup-wrap ${isOpen ? 'is-open' : ''}`}>
-                        <div className="nm-subgroup-inner mt-0.5 space-y-0.5 pl-6">
-                          {children.map((child) => {
-                            const cCount = bookmarks.filter((b) => b.groupId === child.id).length;
-                            const cActive = selectedGroupId === child.id;
-                            return (
-                              <button
-                                key={child.id}
-                                type="button"
-                                onClick={() => setSelectedGroupId(child.id)}
-                                className={`flex h-8 w-full cursor-pointer items-center justify-between rounded-lg px-2.5 text-[13px] transition-colors duration-[180ms] ${
-                                  cActive
-                                    ? 'border border-[var(--nm-accent)]/35 bg-[var(--nm-accent-soft)] font-medium text-[var(--nm-text)]'
-                                    : 'text-[var(--nm-text-2)] hover:bg-[var(--nm-raised)]/60 hover:text-[var(--nm-text)]'
-                                }`}
-                              >
-                                <span className="flex min-w-0 items-center gap-2">
-                                  <Folder className="h-3.5 w-3.5 stroke-[1.5] text-[var(--nm-text-3)]" />
-                                  <span className="truncate">{child.name}</span>
-                                </span>
-                                <span
-                                  className={`inline-flex h-5 min-w-[22px] shrink-0 items-center justify-center rounded-md border px-1.5 text-[11px] leading-none font-mono-num ${
+                        <div className="nm-subgroup-inner">
+                          <div className="space-y-0.5 pt-1 pl-6">
+                            {children.map((child) => {
+                              const cCount = bookmarks.filter((b) => b.groupId === child.id).length;
+                              const cActive = selectedGroupId === child.id;
+                              return (
+                                <button
+                                  key={child.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setExpandedGroupId(grp.id);
+                                    setSelectedGroupId(child.id);
+                                  }}
+                                  className={`flex h-8 w-full cursor-pointer items-center justify-between rounded-lg px-2.5 text-[13px] transition-colors duration-[180ms] ${
                                     cActive
-                                      ? 'border-[var(--nm-accent)]/35 bg-[var(--nm-surface)]/80 text-[var(--nm-accent-ink)]'
-                                      : 'border-[var(--nm-border)] bg-[var(--nm-surface)]/60 text-[var(--nm-text-3)]'
+                                      ? 'border border-[var(--nm-accent)]/35 bg-[var(--nm-accent-soft)] font-medium text-[var(--nm-text)]'
+                                      : 'text-[var(--nm-text-2)] hover:bg-[var(--nm-raised)]/60 hover:text-[var(--nm-text)]'
                                   }`}
                                 >
-                                  {cCount}
-                                </span>
-                              </button>
-                            );
-                          })}
+                                  <span className="flex min-w-0 items-center gap-2">
+                                    <Folder className="h-3.5 w-3.5 stroke-[1.5] text-[var(--nm-text-3)]" />
+                                    <span className="truncate">{child.name}</span>
+                                  </span>
+                                  <span
+                                    className={`inline-flex h-5 min-w-[22px] shrink-0 items-center justify-center rounded-md border px-1.5 text-[11px] leading-none font-mono-num ${
+                                      cActive
+                                        ? 'border-[var(--nm-accent)]/35 bg-[var(--nm-surface)]/80 text-[var(--nm-accent-ink)]'
+                                        : 'border-[var(--nm-border)] bg-[var(--nm-surface)]/60 text-[var(--nm-text-3)]'
+                                    }`}
+                                  >
+                                    {cCount}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
                       </div>
                     ) : null}
@@ -797,7 +849,20 @@ function NewTabApp() {
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => setSelectedTag(selectedTag === t.name ? null : t.name)}
+                    onClick={() => {
+                      const nextTag = selectedTag === t.name ? null : t.name;
+                      if (
+                        nextTag &&
+                        selectedGroupId !== 'all' &&
+                        !groupScopedBookmarks.some((bm) =>
+                          (bm.tags ?? []).some((bt) => bt.name === nextTag),
+                        )
+                      ) {
+                        setExpandedGroupId(null);
+                        setSelectedGroupId('all');
+                      }
+                      setSelectedTag(nextTag);
+                    }}
                     className="cursor-pointer"
                   >
                     <Badge active={selectedTag === t.name}>
@@ -1247,7 +1312,7 @@ function NewTabApp() {
                   </div>
                 </div>
 
-                {showTagBar && allTags.length > 0 ? (
+                {showTagBar && scopedTags.length > 0 ? (
                   <div className="mb-4 flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--nm-border)] bg-[var(--nm-surface)] px-3 py-2">
                     <span className="inline-flex items-center gap-1 pr-1 text-xs font-medium text-[var(--nm-text-3)]">
                       <Tag className="h-3.5 w-3.5 stroke-[1.5]" />
@@ -1264,7 +1329,7 @@ function NewTabApp() {
                     >
                       全部
                     </button>
-                    {allTags.map((t) => (
+                    {scopedTags.map((t) => (
                       <button
                         key={t.id}
                         type="button"
@@ -1351,11 +1416,24 @@ function NewTabApp() {
                                 data-tip={`仅看「${section.title}」`}
                                 data-tip-align="end"
                                 aria-label={`仅看 ${section.title}`}
-                                onClick={() =>
-                                  setSelectedGroupId(
-                                    section.groupId === null ? 'inbox' : section.groupId,
-                                  )
-                                }
+                                onClick={() => {
+                                  if (section.groupId === null) {
+                                    setExpandedGroupId(null);
+                                    setSelectedGroupId('inbox');
+                                    return;
+                                  }
+                                  const targetGrp = groups.find((g) => g.id === section.groupId);
+                                  if (targetGrp?.parentId) {
+                                    setExpandedGroupId(targetGrp.parentId);
+                                  } else if (
+                                    (childrenByParent.get(section.groupId) ?? []).length > 0
+                                  ) {
+                                    setExpandedGroupId(section.groupId);
+                                  } else {
+                                    setExpandedGroupId(null);
+                                  }
+                                  setSelectedGroupId(section.groupId);
+                                }}
                                 className="nm-tip inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-[var(--nm-border)] bg-[var(--nm-surface)] text-[var(--nm-text-2)] hover:border-[var(--nm-border-strong)] hover:text-[var(--nm-text)]"
                               >
                                 <FolderOpen className="h-3.5 w-3.5 stroke-[1.5]" />

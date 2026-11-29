@@ -5,6 +5,7 @@ import {
   Bot,
   Database,
   FolderTree,
+  Github,
   Globe,
   LayoutDashboard,
   LogOut,
@@ -204,23 +205,40 @@ export function AdminConsolePage() {
         </div>
       </div>
 
-      {/* 底部返回首页与退出登录（与首页侧栏底部对齐） */}
-      <div className="mt-4 space-y-1 border-t border-[var(--nm-border)] pt-3">
+      {/* 底部纯图标工具栏（与首页侧栏底部统一，悬停向上展示文字提示） */}
+      <div className="mt-4 flex shrink-0 items-center justify-around gap-1.5 border-t border-[var(--nm-border)] pt-3">
         <Link
           to="/"
-          className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-xs text-[var(--nm-text-2)] transition-colors hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
+          data-tip="返回前台导航工作台"
+          data-tip-pos="top"
+          data-tip-align="start"
+          aria-label="返回前台导航工作台"
+          className="nm-tip flex h-8 flex-1 items-center justify-center rounded-lg text-[var(--nm-text-2)] transition-colors hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
         >
-          <ArrowLeft className="h-3.5 w-3.5 stroke-[1.5]" />
-          <span>返回前台导航工作台</span>
+          <ArrowLeft className="h-4 w-4 stroke-[1.5]" />
         </Link>
+        <a
+          href="https://github.com/leon-521/NaviMark"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-tip="GitHub 仓库"
+          data-tip-pos="top"
+          aria-label="GitHub 仓库"
+          className="nm-tip flex h-8 flex-1 items-center justify-center rounded-lg text-[var(--nm-text-2)] transition-colors hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
+        >
+          <Github className="h-4 w-4 stroke-[1.5]" />
+        </a>
         <button
           type="button"
+          data-tip="退出登录"
+          data-tip-pos="top"
+          data-tip-align="end"
+          aria-label="退出登录"
           onClick={() => logoutMutation.mutate()}
           disabled={logoutMutation.isPending}
-          className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-xs text-[var(--nm-text-2)] transition-colors hover:bg-[var(--nm-raised)] hover:text-[var(--nm-negative)]"
+          className="nm-tip flex h-8 flex-1 cursor-pointer items-center justify-center rounded-lg text-[var(--nm-text-2)] transition-colors hover:bg-[var(--nm-raised)] hover:text-[var(--nm-negative)] disabled:opacity-50"
         >
-          <LogOut className="h-3.5 w-3.5 stroke-[1.5]" />
-          <span>退出登录</span>
+          <LogOut className="h-4 w-4 stroke-[1.5]" />
         </button>
       </div>
     </div>

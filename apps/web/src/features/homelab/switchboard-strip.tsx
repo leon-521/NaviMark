@@ -79,8 +79,10 @@ export function SwitchboardStrip({
                 <button
                   key={mode}
                   type="button"
+                  data-tip={mode === 'lan' ? '切换为局域网直连路由' : '切换为公网反代路由'}
+                  aria-label={mode === 'lan' ? '切换为局域网直连路由' : '切换为公网反代路由'}
                   onClick={() => setActiveRoute(mode, probeLatencyMs)}
-                  className={`inline-flex h-full cursor-pointer items-center justify-center rounded-[6px] px-2.5 text-xs font-medium leading-none uppercase transition-colors duration-[180ms] font-mono-num ${
+                  className={`nm-tip inline-flex h-full cursor-pointer items-center justify-center rounded-[6px] px-2.5 text-xs font-medium leading-none uppercase transition-colors duration-[180ms] font-mono-num ${
                     selected
                       ? 'bg-[var(--nm-surface)] text-[var(--nm-accent-ink)]'
                       : 'text-[var(--nm-text-3)] hover:text-[var(--nm-text)]'
@@ -117,14 +119,20 @@ export function SwitchboardStrip({
 
         <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--nm-text-2)]">
           {telemetryQuery.data ? (
-            <span className="inline-flex items-center gap-2 rounded-md border border-[var(--nm-border)] bg-[var(--nm-raised)] px-2 py-0.5 text-[11px] font-mono-num">
+            <span
+              data-tip={`宿主机实时遥测${telemetryQuery.data.hostname ? ` (${telemetryQuery.data.hostname})` : ''}`}
+              className="nm-tip inline-flex items-center gap-2 rounded-md border border-[var(--nm-border)] bg-[var(--nm-raised)] px-2 py-0.5 text-[11px] font-mono-num"
+            >
               <Cpu className="h-3 w-3 stroke-[1.5] text-[var(--nm-accent)]" />
               <span>CPU {telemetryQuery.data.cpuPercent}%</span>
               <span>MEM {telemetryQuery.data.memPercent}%</span>
               <span>DSK {telemetryQuery.data.diskPercent}%</span>
             </span>
           ) : null}
-          <span className="inline-flex items-center gap-1.5 font-mono-num">
+          <span
+            data-tip={`已启用健康拨测 ${monitoredCount} 项，当前在线 ${upCount} 项`}
+            className="nm-tip inline-flex items-center gap-1.5 font-mono-num"
+          >
             <Server className="h-3.5 w-3.5 stroke-[1.5] text-[var(--nm-text-3)]" />
             监控 {monitoredCount}
             {healthRows.length > 0 ? ` (${upCount} 在线)` : ''}

@@ -872,17 +872,37 @@ function SortableBookmarkRow({
           <Button
             variant="ghost"
             size="icon"
-            title={bm.isPinned ? '取消置顶' : '置顶'}
+            className="nm-tip"
+            data-tip={bm.isPinned ? '取消置顶' : '置顶至启动台'}
+            data-tip-pos="top"
+            aria-label={bm.isPinned ? '取消置顶' : '置顶'}
             onClick={onTogglePin}
           >
             <Pin
               className={`h-3.5 w-3.5 stroke-[1.5] ${bm.isPinned ? 'text-[var(--nm-accent)]' : ''}`}
             />
           </Button>
-          <Button variant="ghost" size="icon" title="编辑" onClick={onEdit}>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="nm-tip"
+            data-tip="编辑书签"
+            data-tip-pos="top"
+            aria-label="编辑书签"
+            onClick={onEdit}
+          >
             <Pencil className="h-3.5 w-3.5 stroke-[1.5]" />
           </Button>
-          <Button variant="ghost" size="icon" title="移入回收站" onClick={onDelete}>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="nm-tip"
+            data-tip="移入回收站"
+            data-tip-pos="top"
+            data-tip-align="end"
+            aria-label="移入回收站"
+            onClick={onDelete}
+          >
             <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
           </Button>
         </div>

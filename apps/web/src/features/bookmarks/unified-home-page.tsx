@@ -90,7 +90,7 @@ export function UnifiedHomePage() {
   const [showTagBar, setShowTagBar] = useState(true);
   const [creatingTagInline, setCreatingTagInline] = useState(false);
   const [newTagDraft, setNewTagDraft] = useState('');
-  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null);
   const [groupByCategory, setGroupByCategory] = useState(true);
   const [perCategoryLimit, setPerCategoryLimit] = useState<number>(8);
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
@@ -355,7 +355,7 @@ export function UnifiedHomePage() {
     return [...map.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }, [activeBookmarks, effectiveOwnerView, workspaceQuery.data?.tags]);
 
-  const filteredBookmarks = useMemo(() => {
+  const groupScopedBookmarks = useMemo(() => {
     const selectedChildIds =
       selectedGroupId !== 'all' && selectedGroupId !== 'pinned' && selectedGroupId !== 'inbox'
         ? new Set((childrenByParent.get(selectedGroupId) ?? []).map((c) => c.id))
@@ -373,12 +373,38 @@ export function UnifiedHomePage() {
       ) {
         return false;
       }
-      if (selectedTag && !bm.tags.some((t) => t.name === selectedTag)) {
-        return false;
-      }
       return true;
     });
-  }, [activeBookmarks, selectedGroupId, selectedTag, childrenByParent]);
+  }, [activeBookmarks, selectedGroupId, childrenByParent]);
+
+  // 分类/视图页顶部标签栏：在「全部书签」下展示全站标签，在具体分类/置顶/杂物箱下仅展示当前范围内书签所带的标签及对应计数
+  const scopedTags = useMemo(() => {
+    if (selectedGroupId === 'all') return allTags;
+    const map = new Map<string, { id: string; name: string; count: number }>();
+    for (const bm of groupScopedBookmarks) {
+      for (const t of bm.tags) {
+        const prev = map.get(t.name);
+        if (prev) {
+          prev.count += 1;
+        } else {
+          map.set(t.name, { id: t.id, name: t.name, count: 1 });
+        }
+      }
+    }
+    return [...map.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [selectedGroupId, allTags, groupScopedBookmarks]);
+
+  // 切换分类时，若已选标签在目标分类下不存在，则自动重置标签筛选，避免落入空结果页
+  useEffect(() => {
+    if (selectedTag && !scopedTags.some((t) => t.name === selectedTag)) {
+      setSelectedTag(null);
+    }
+  }, [selectedTag, scopedTags]);
+
+  const filteredBookmarks = useMemo(() => {
+    if (!selectedTag) return groupScopedBookmarks;
+    return groupScopedBookmarks.filter((bm) => bm.tags.some((t) => t.name === selectedTag));
+  }, [groupScopedBookmarks, selectedTag]);
 
   const pinnedBookmarks = useMemo(
     () => activeBookmarks.filter((bm) => bm.isPinned),
@@ -487,6 +513,35 @@ export function UnifiedHomePage() {
     [activeBookmarks, groupNameMap],
   );
 
+  // 当前所选分类的父级大类及其二级子分类列表（用于分类页面顶部展示二级分类名称切换栏）
+  const activeGroupHierarchy = useMemo(() => {
+    if (selectedGroupId === 'all' || selectedGroupId === 'pinned' || selectedGroupId === 'inbox') {
+      return null;
+    }
+    const current = activeGroups.find((g) => g.id === selectedGroupId);
+    if (!current) return null;
+    const parent = current.parentId
+      ? (activeGroups.find((g) => g.id === current.parentId) ?? null)
+      : current;
+    if (!parent) return null;
+    const subs = childrenByParent.get(parent.id) ?? [];
+    if (subs.length === 0) return null;
+    return { parent, subs };
+  }, [selectedGroupId, activeGroups, childrenByParent]);
+
+  // 左侧分组目录高亮 ID：若当前选中二级子分类但其父级已收起，则高亮落回可见的父级大类，避免选中框漂移错位
+  const sidebarActiveGroupId = useMemo(() => {
+    if (selectedGroupId === 'all' || selectedGroupId === 'pinned' || selectedGroupId === 'inbox') {
+      return null;
+    }
+    const current = activeGroups.find((g) => g.id === selectedGroupId);
+    if (!current) return null;
+    if (current.parentId && expandedGroupId !== current.parentId) {
+      return current.parentId;
+    }
+    return current.id;
+  }, [selectedGroupId, activeGroups, expandedGroupId]);
+
   // 所有 Hooks 调用完毕后再执行路由守卫重定向，严格遵循 React Rules of Hooks
   if (setupQuery.data && !setupQuery.data.initialized) {
     return <Navigate to="/setup" replace />;
@@ -588,6 +643,7 @@ export function UnifiedHomePage() {
             navId="all"
             active={selectedGroupId === 'all'}
             onClick={() => {
+              setExpandedGroupId(null);
               setSelectedGroupId('all');
               setMobileMenuOpen(false);
             }}
@@ -599,6 +655,7 @@ export function UnifiedHomePage() {
             navId="pinned"
             active={selectedGroupId === 'pinned'}
             onClick={() => {
+              setExpandedGroupId(null);
               setSelectedGroupId('pinned');
               setMobileMenuOpen(false);
             }}
@@ -611,6 +668,7 @@ export function UnifiedHomePage() {
               navId="inbox"
               active={selectedGroupId === 'inbox'}
               onClick={() => {
+                setExpandedGroupId(null);
                 setSelectedGroupId('inbox');
                 setMobileMenuOpen(false);
               }}
@@ -631,34 +689,29 @@ export function UnifiedHomePage() {
             {effectiveOwnerView ? (
               <button
                 type="button"
-                title="新建分组"
+                data-tip="新建分组"
+                data-tip-align="end"
                 aria-label="新建分组"
                 onClick={() => {
                   setEditingGroup(null);
                   setGroupModalOpen(true);
                 }}
-                className="cursor-pointer rounded p-0.5 text-[var(--nm-text-3)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
+                className="nm-tip cursor-pointer rounded p-0.5 text-[var(--nm-text-3)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
               >
                 <FolderPlus className="h-3.5 w-3.5 stroke-[1.5]" />
               </button>
             ) : null}
           </div>
           <GlidingNavGroup
-            activeId={
-              selectedGroupId !== 'all' &&
-              selectedGroupId !== 'pinned' &&
-              selectedGroupId !== 'inbox'
-                ? selectedGroupId
-                : null
-            }
-            realignKey={JSON.stringify(expandedGroups)}
+            activeId={sidebarActiveGroupId}
+            realignKey={expandedGroupId ?? '__collapsed__'}
             ariaLabel="分组目录"
             className="space-y-1"
           >
             {topLevelGroups.map((grp) => {
               const children = childrenByParent.get(grp.id) ?? [];
               const hasChildren = children.length > 0;
-              const isOpen = expandedGroups[grp.id] ?? false;
+              const isOpen = expandedGroupId === grp.id;
               const isPrivate = 'visibility' in grp && grp.visibility === 'private';
               const childIds = new Set(children.map((c) => c.id));
               const count = activeBookmarks.filter(
@@ -671,9 +724,10 @@ export function UnifiedHomePage() {
                     {hasChildren ? (
                       <button
                         type="button"
+                        aria-expanded={isOpen}
                         aria-label={`展开或收起 ${grp.name}`}
                         onClick={() =>
-                          setExpandedGroups((prev) => ({ ...prev, [grp.id]: !isOpen }))
+                          setExpandedGroupId((prev) => (prev === grp.id ? null : grp.id))
                         }
                         className="relative z-10 mr-0.5 cursor-pointer rounded p-1 text-[var(--nm-text-3)] hover:text-[var(--nm-text)]"
                       >
@@ -685,8 +739,17 @@ export function UnifiedHomePage() {
                     <div className="min-w-0 flex-1">
                       <SidebarButton
                         navId={grp.id}
-                        active={selectedGroupId === grp.id}
+                        active={sidebarActiveGroupId === grp.id}
                         onClick={() => {
+                          if (hasChildren) {
+                            if (selectedGroupId === grp.id && expandedGroupId === grp.id) {
+                              setExpandedGroupId(null);
+                            } else {
+                              setExpandedGroupId(grp.id);
+                            }
+                          } else {
+                            setExpandedGroupId(null);
+                          }
                           setSelectedGroupId(grp.id);
                           setMobileMenuOpen(false);
                         }}
@@ -707,36 +770,39 @@ export function UnifiedHomePage() {
 
                   {hasChildren ? (
                     <div className={`nm-subgroup-wrap ${isOpen ? 'is-open' : ''}`}>
-                      <div className="nm-subgroup-inner mt-0.5 space-y-0.5 pl-6">
-                        {children.map((child) => {
-                          const childCount = activeBookmarks.filter(
-                            (b) => b.groupId === child.id,
-                          ).length;
-                          const childPrivate =
-                            'visibility' in child && child.visibility === 'private';
-                          return (
-                            <SidebarButton
-                              key={child.id}
-                              navId={child.id}
-                              active={selectedGroupId === child.id}
-                              onClick={() => {
-                                setSelectedGroupId(child.id);
-                                setMobileMenuOpen(false);
-                              }}
-                              icon={
-                                child.icon ? (
-                                  <Icon icon={child.icon} className="h-3.5 w-3.5 shrink-0" />
-                                ) : childPrivate ? (
-                                  <Lock className="h-3.5 w-3.5 stroke-[1.5]" />
-                                ) : (
-                                  <Folder className="h-3.5 w-3.5 stroke-[1.5]" />
-                                )
-                              }
-                              label={child.name}
-                              count={childCount}
-                            />
-                          );
-                        })}
+                      <div className="nm-subgroup-inner">
+                        <div className="space-y-0.5 pt-1 pl-6">
+                          {children.map((child) => {
+                            const childCount = activeBookmarks.filter(
+                              (b) => b.groupId === child.id,
+                            ).length;
+                            const childPrivate =
+                              'visibility' in child && child.visibility === 'private';
+                            return (
+                              <SidebarButton
+                                key={child.id}
+                                navId={child.id}
+                                active={selectedGroupId === child.id}
+                                onClick={() => {
+                                  setExpandedGroupId(grp.id);
+                                  setSelectedGroupId(child.id);
+                                  setMobileMenuOpen(false);
+                                }}
+                                icon={
+                                  child.icon ? (
+                                    <Icon icon={child.icon} className="h-3.5 w-3.5 shrink-0" />
+                                  ) : childPrivate ? (
+                                    <Lock className="h-3.5 w-3.5 stroke-[1.5]" />
+                                  ) : (
+                                    <Folder className="h-3.5 w-3.5 stroke-[1.5]" />
+                                  )
+                                }
+                                label={child.name}
+                                count={childCount}
+                              />
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
                   ) : null}
@@ -757,9 +823,10 @@ export function UnifiedHomePage() {
             {effectiveOwnerView ? (
               <Link
                 to="/admin?tab=tags"
-                title="管理标签"
+                data-tip="管理标签"
+                data-tip-align="end"
                 aria-label="管理标签"
-                className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--nm-text-3)] transition-colors duration-[180ms] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
+                className="nm-tip inline-flex h-5 w-5 items-center justify-center rounded text-[var(--nm-text-3)] transition-colors duration-[180ms] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
               >
                 <Tags className="h-3.5 w-3.5 stroke-[1.5]" />
               </Link>
@@ -772,7 +839,16 @@ export function UnifiedHomePage() {
                   key={t.id}
                   type="button"
                   onClick={() => {
-                    setSelectedTag(selectedTag === t.name ? null : t.name);
+                    const nextTag = selectedTag === t.name ? null : t.name;
+                    if (
+                      nextTag &&
+                      selectedGroupId !== 'all' &&
+                      !groupScopedBookmarks.some((bm) => bm.tags.some((bt) => bt.name === nextTag))
+                    ) {
+                      setExpandedGroupId(null);
+                      setSelectedGroupId('all');
+                    }
+                    setSelectedTag(nextTag);
                     setMobileMenuOpen(false);
                   }}
                   className="cursor-pointer"
@@ -1302,6 +1378,74 @@ export function UnifiedHomePage() {
               </div>
             </div>
 
+            {/* 一级分类下存在二级子分类时，在书签列表上方展示二级分类名称快捷切换条 */}
+            {activeGroupHierarchy ? (
+              <div className="mb-4 flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--nm-border)] bg-[var(--nm-surface)] px-3 py-2">
+                <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--nm-text-3)]">
+                  {activeGroupHierarchy.parent.icon ? (
+                    <Icon
+                      icon={activeGroupHierarchy.parent.icon}
+                      className="h-3.5 w-3.5 shrink-0"
+                    />
+                  ) : (
+                    <Folder className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
+                  )}
+                  <span>{activeGroupHierarchy.parent.name} · 子分类</span>
+                </span>
+                <button
+                  type="button"
+                  data-tip={`查看「${activeGroupHierarchy.parent.name}」及全部子分类书签`}
+                  onClick={() => {
+                    setExpandedGroupId(activeGroupHierarchy.parent.id);
+                    setSelectedGroupId(activeGroupHierarchy.parent.id);
+                  }}
+                  className={`nm-tip inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                    selectedGroupId === activeGroupHierarchy.parent.id
+                      ? 'border-[var(--nm-accent)] bg-[var(--nm-accent-soft)] text-[var(--nm-accent-ink)]'
+                      : 'border-[var(--nm-border)] bg-[var(--nm-raised)]/50 text-[var(--nm-text-2)] hover:border-[var(--nm-border-strong)] hover:text-[var(--nm-text)]'
+                  }`}
+                >
+                  <span>全部</span>
+                  <span className="text-[11px] opacity-75 font-mono-num">
+                    {
+                      activeBookmarks.filter((b) => {
+                        if (b.groupId === activeGroupHierarchy.parent.id) return true;
+                        return activeGroupHierarchy.subs.some((s) => s.id === b.groupId);
+                      }).length
+                    }
+                  </span>
+                </button>
+                {activeGroupHierarchy.subs.map((sub) => {
+                  const subCount = activeBookmarks.filter((b) => b.groupId === sub.id).length;
+                  const isActive = selectedGroupId === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      data-tip={`仅看二级分类「${sub.name}」(${subCount} 条)`}
+                      onClick={() => {
+                        setExpandedGroupId(activeGroupHierarchy.parent.id);
+                        setSelectedGroupId(sub.id);
+                      }}
+                      className={`nm-tip inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                        isActive
+                          ? 'border-[var(--nm-accent)] bg-[var(--nm-accent-soft)] text-[var(--nm-accent-ink)]'
+                          : 'border-[var(--nm-border)] bg-[var(--nm-raised)]/50 text-[var(--nm-text-2)] hover:border-[var(--nm-border-strong)] hover:text-[var(--nm-text)]'
+                      }`}
+                    >
+                      {sub.icon ? (
+                        <Icon icon={sub.icon} className="h-3.5 w-3.5 shrink-0" />
+                      ) : (
+                        <Folder className="h-3 w-3 shrink-0 stroke-[1.5] opacity-75" />
+                      )}
+                      <span>{sub.name}</span>
+                      <span className="text-[11px] opacity-75 font-mono-num">{subCount}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+
             {/* 首页主区域标签快捷筛选与新建入口 */}
             {showTagBar ? (
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--nm-border)] bg-[var(--nm-surface)] px-3 py-2">
@@ -1323,8 +1467,8 @@ export function UnifiedHomePage() {
                     全部
                   </button>
 
-                  {allTags.length > 0 ? (
-                    allTags.map((t) => {
+                  {scopedTags.length > 0 ? (
+                    scopedTags.map((t) => {
                       const isSelected = selectedTag === t.name;
                       return (
                         <button
@@ -1344,7 +1488,9 @@ export function UnifiedHomePage() {
                     })
                   ) : (
                     <span className="text-xs text-[var(--nm-text-3)]">
-                      暂无标签，可在右侧快速新建或在编辑书签时添加
+                      {selectedGroupId === 'all'
+                        ? '暂无标签，可在右侧快速新建或在编辑书签时添加'
+                        : '当前分类下的书签暂无标签'}
                     </span>
                   )}
                 </div>
@@ -1492,11 +1638,22 @@ export function UnifiedHomePage() {
                             data-tip={`仅看「${section.title}」`}
                             data-tip-align={effectiveOwnerView ? undefined : 'end'}
                             aria-label={`仅看 ${section.title}`}
-                            onClick={() =>
-                              setSelectedGroupId(
-                                section.groupId === null ? 'inbox' : section.groupId,
-                              )
-                            }
+                            onClick={() => {
+                              if (section.groupId === null) {
+                                setExpandedGroupId(null);
+                                setSelectedGroupId('inbox');
+                                return;
+                              }
+                              const targetGrp = activeGroups.find((g) => g.id === section.groupId);
+                              if (targetGrp?.parentId) {
+                                setExpandedGroupId(targetGrp.parentId);
+                              } else if ((childrenByParent.get(section.groupId) ?? []).length > 0) {
+                                setExpandedGroupId(section.groupId);
+                              } else {
+                                setExpandedGroupId(null);
+                              }
+                              setSelectedGroupId(section.groupId);
+                            }}
                             className="nm-tip inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-[var(--nm-border)] bg-[var(--nm-surface)] text-[var(--nm-text-2)] transition-colors duration-[180ms] hover:border-[var(--nm-border-strong)] hover:text-[var(--nm-text)]"
                           >
                             <FolderOpen className="h-3.5 w-3.5 stroke-[1.5]" />

@@ -1,8 +1,17 @@
 import type { AiClassifyMode } from '@navimark/shared';
 import { Badge, Button, Input, Select } from '@navimark/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Bot, CheckCircle2, Database, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import {
+  ArrowRight,
+  Bot,
+  CheckCircle2,
+  Database,
+  Info,
+  Loader2,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { apiRequest } from '../../../lib/api-client.js';
 
@@ -35,6 +44,7 @@ export function AiPanel() {
   const [chatModel, setChatModel] = useState('gpt-4o-mini');
   const [embeddingModel, setEmbeddingModel] = useState('text-embedding-3-small');
   const [autoClassifyMode, setAutoClassifyMode] = useState<AiClassifyMode>('suggest');
+  const [fetchedModels, setFetchedModels] = useState<string[]>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const settingsQuery = useQuery({
@@ -80,6 +90,26 @@ export function AiPanel() {
     ]);
   };
 
+  const fetchModelsMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{ models: string[] }>('/api/v1/ai/models', {
+        method: 'POST',
+        body: JSON.stringify({
+          baseUrl: baseUrl.trim(),
+          apiKey: apiKey.trim() || undefined,
+        }),
+      }),
+    onSuccess: (res) => {
+      setFetchedModels(res.models);
+      if (res.models.length === 0) {
+        setStatusMsg('接口已连通，但未返回任何可用模型，请手动填写模型名称。');
+      } else {
+        setStatusMsg(`已成功拉取 ${res.models.length} 个可用模型，可在下方下拉框直接选择。`);
+      }
+    },
+    onError: (e) => setStatusMsg(e instanceof Error ? e.message : '拉取模型列表失败'),
+  });
+
   const saveMutation = useMutation({
     mutationFn: () =>
       apiRequest('/api/v1/ops/settings/ai', {
@@ -104,6 +134,7 @@ export function AiPanel() {
     mutationFn: () => apiRequest('/api/v1/ops/settings/ai', { method: 'DELETE' }),
     onSuccess: async () => {
       setMaskedKey('');
+      setFetchedModels([]);
       setStatusMsg('已停用 AI 引擎并彻底清除密钥，前台恢复零侵入模式。');
       await refresh();
     },
@@ -123,6 +154,16 @@ export function AiPanel() {
     onSuccess: (res) => setStatusMsg(`向量索引重建完成，共索引 ${res.indexed} 条书签。`),
     onError: (e) => setStatusMsg(e instanceof Error ? e.message : '向量重建失败'),
   });
+
+  // 将疑似 Embedding 模型排在 Embedding 下拉列表前面，方便快速选择
+  const sortedEmbeddingOptions = useMemo(() => {
+    const isEmb = (m: string) => /embed|bge|m3e|e5-|jina|nomic/i.test(m);
+    return [...fetchedModels].sort((a, b) => {
+      const ae = isEmb(a) ? 0 : 1;
+      const be = isEmb(b) ? 0 : 1;
+      return ae - be || a.localeCompare(b);
+    });
+  }, [fetchedModels]);
 
   return (
     <div className="w-full space-y-6">
@@ -144,21 +185,49 @@ export function AiPanel() {
           </Badge>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {PROVIDER_PRESETS.map((p) => (
-            <button
-              key={p.label}
-              type="button"
-              onClick={() => {
-                setBaseUrl(p.baseUrl);
-                setChatModel(p.chatModel);
-                setEmbeddingModel(p.emb);
-              }}
-              className="cursor-pointer rounded-md border border-[var(--nm-border)] bg-[var(--nm-raised)] px-2.5 py-1 text-[11px] text-[var(--nm-text-2)] hover:text-[var(--nm-text)]"
-            >
-              预设：{p.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-2">
+            {PROVIDER_PRESETS.map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                data-tip={`一键填入 ${p.label} 默认接口与模型`}
+                onClick={() => {
+                  setBaseUrl(p.baseUrl);
+                  setChatModel(p.chatModel);
+                  setEmbeddingModel(p.emb);
+                  setFetchedModels([]);
+                }}
+                className="nm-tip cursor-pointer rounded-md border border-[var(--nm-border)] bg-[var(--nm-raised)] px-2.5 py-1 text-[11px] text-[var(--nm-text-2)] hover:text-[var(--nm-text)]"
+              >
+                预设：{p.label}
+              </button>
+            ))}
+          </div>
+
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="nm-tip"
+            data-tip="向当前 Base URL 的 /models 接口请求可用模型列表"
+            data-tip-align="end"
+            disabled={!baseUrl.trim() || fetchModelsMutation.isPending}
+            onClick={() => fetchModelsMutation.mutate()}
+          >
+            {fetchModelsMutation.isPending ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin stroke-[1.5]" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5 stroke-[1.5]" />
+            )}
+            <span>
+              {fetchModelsMutation.isPending
+                ? '拉取模型中...'
+                : fetchedModels.length > 0
+                  ? `重新拉取模型 (${fetchedModels.length})`
+                  : '拉取模型列表'}
+            </span>
+          </Button>
         </div>
 
         <form
@@ -196,32 +265,67 @@ export function AiPanel() {
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div>
-              <label htmlFor="ai-chat" className="mb-1 block text-xs text-[var(--nm-text-2)]">
+            <div className="space-y-1.5">
+              <label htmlFor="ai-chat" className="block text-xs text-[var(--nm-text-2)]">
                 Chat 模型
               </label>
+              {fetchedModels.length > 0 ? (
+                <Select
+                  aria-label="从已拉取列表选择 Chat 模型"
+                  value={fetchedModels.includes(chatModel) ? chatModel : ''}
+                  onChange={(e) => {
+                    if (e.target.value) setChatModel(e.target.value);
+                  }}
+                  className="text-xs font-mono-num"
+                >
+                  <option value="">— 从已拉取模型中选择 ({fetchedModels.length}) —</option>
+                  {fetchedModels.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </Select>
+              ) : null}
               <Input
                 id="ai-chat"
                 value={chatModel}
                 onChange={(e) => setChatModel(e.target.value)}
+                placeholder="手动输入或点击上方拉取选择"
                 className="font-mono-num"
                 required
               />
             </div>
-            <div>
-              <label htmlFor="ai-emb" className="mb-1 block text-xs text-[var(--nm-text-2)]">
+
+            <div className="space-y-1.5">
+              <label htmlFor="ai-emb" className="block text-xs text-[var(--nm-text-2)]">
                 Embedding 模型（可选）
               </label>
+              {sortedEmbeddingOptions.length > 0 ? (
+                <Select
+                  aria-label="从已拉取列表选择 Embedding 模型"
+                  value={sortedEmbeddingOptions.includes(embeddingModel) ? embeddingModel : ''}
+                  onChange={(e) => setEmbeddingModel(e.target.value)}
+                  className="text-xs font-mono-num"
+                >
+                  <option value="">不启用向量模型（仅使用全文与拼音检索）</option>
+                  {sortedEmbeddingOptions.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </Select>
+              ) : null}
               <Input
                 id="ai-emb"
                 value={embeddingModel}
                 onChange={(e) => setEmbeddingModel(e.target.value)}
-                placeholder="text-embedding-3-small / bge-m3"
+                placeholder="text-embedding-3-small / bge-m3（可留空）"
                 className="font-mono-num"
               />
             </div>
-            <div>
-              <label htmlFor="ai-mode" className="mb-1 block text-xs text-[var(--nm-text-2)]">
+
+            <div className="space-y-1.5">
+              <label htmlFor="ai-mode" className="block text-xs text-[var(--nm-text-2)]">
                 收藏分类策略
               </label>
               <Select
@@ -232,6 +336,22 @@ export function AiPanel() {
                 <option value="suggest">建议模式（人工确认）</option>
                 <option value="auto">自动归档模式</option>
               </Select>
+            </div>
+          </div>
+
+          {/* Embedding 模型作用说明 */}
+          <div className="flex items-start gap-2 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)]/40 px-3 py-2.5 text-[11px] leading-relaxed text-[var(--nm-text-3)]">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--nm-accent-ink)]" />
+            <div>
+              <span className="font-medium text-[var(--nm-text-2)]">
+                Embedding（向量嵌入）模型的作用：
+              </span>
+              将书签的标题、简介、标签与笔记转换为语义向量存入本地 SQLite。配置后可在{' '}
+              <code className="font-mono-num text-[var(--nm-text-2)]">⌘K</code> 搜索中启用
+              <strong>语义搜索</strong>（例如搜“家庭影院”也能命中 Jellyfin/Emby
+              等未包含字面关键词的书签）并提升 <strong>AI 问答（RAG）</strong>{' '}
+              召回精度；若服务商不提供向量接口，留空即可，系统会自动退回 SQLite FTS5
+              全文索引与拼音搜索，不影响其他 AI 功能。
             </div>
           </div>
 
@@ -251,6 +371,8 @@ export function AiPanel() {
             <Button
               type="button"
               variant="secondary"
+              className="nm-tip"
+              data-tip="使用当前 Embedding 模型为全部书签重新生成语义向量"
               disabled={!aiStatusQuery.data?.hasEmbeddingModel || rebuildVecMutation.isPending}
               onClick={() => rebuildVecMutation.mutate()}
             >

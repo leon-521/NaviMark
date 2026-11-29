@@ -161,10 +161,11 @@ export function BookmarkIndexCard({
         ) : null}
         <button
           type="button"
-          title="复制链接"
+          data-tip={copied ? '已复制链接' : '复制链接'}
+          data-tip-pos="top"
           aria-label="复制链接"
           onClick={handleCopy}
-          className="cursor-pointer rounded p-1 text-[var(--nm-text-3)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
+          className="nm-tip cursor-pointer rounded p-1 text-[var(--nm-text-3)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
         >
           {copied ? (
             <Check className="h-3 w-3 stroke-[1.5] text-[var(--nm-positive)]" />
@@ -175,10 +176,11 @@ export function BookmarkIndexCard({
         {item.urlLan && item.urlWan ? (
           <button
             type="button"
-            title="使用备用链路打开 (LAN/WAN)"
+            data-tip="使用备用链路打开 (LAN/WAN)"
+            data-tip-pos="top"
             aria-label="使用备用链路打开"
             onClick={handleAltOpen}
-            className="cursor-pointer rounded p-1 text-[var(--nm-text-3)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-accent-ink)]"
+            className="nm-tip cursor-pointer rounded p-1 text-[var(--nm-text-3)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-accent-ink)]"
           >
             <ArrowLeftRight className="h-3 w-3 stroke-[1.5]" />
           </button>
@@ -186,14 +188,15 @@ export function BookmarkIndexCard({
         {onTogglePin ? (
           <button
             type="button"
-            title={item.isPinned ? '取消置顶' : '置顶至启动台'}
+            data-tip={item.isPinned ? '取消置顶' : '置顶至启动台'}
+            data-tip-pos="top"
             aria-label={item.isPinned ? '取消置顶' : '置顶'}
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
               onTogglePin(item.id, !item.isPinned);
             }}
-            className={`cursor-pointer rounded p-1 hover:bg-[var(--nm-raised)] ${
+            className={`nm-tip cursor-pointer rounded p-1 hover:bg-[var(--nm-raised)] ${
               item.isPinned
                 ? 'text-[var(--nm-accent)]'
                 : 'text-[var(--nm-text-3)] hover:text-[var(--nm-text)]'
@@ -205,14 +208,15 @@ export function BookmarkIndexCard({
         {onEdit ? (
           <button
             type="button"
-            title="编辑书签"
+            data-tip="编辑书签"
+            data-tip-pos="top"
             aria-label="编辑书签"
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
               onEdit(item.id);
             }}
-            className="cursor-pointer rounded p-1 text-[var(--nm-text-3)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
+            className="nm-tip cursor-pointer rounded p-1 text-[var(--nm-text-3)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
           >
             <Pencil className="h-3 w-3 stroke-[1.5]" />
           </button>
@@ -220,14 +224,16 @@ export function BookmarkIndexCard({
         {onDelete ? (
           <button
             type="button"
-            title="移入回收站"
+            data-tip="移入回收站"
+            data-tip-pos="top"
+            data-tip-align="end"
             aria-label="移入回收站"
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
               onDelete(item.id);
             }}
-            className="cursor-pointer rounded p-1 text-[var(--nm-text-3)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-negative)]"
+            className="nm-tip cursor-pointer rounded p-1 text-[var(--nm-text-3)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-negative)]"
           >
             <Trash2 className="h-3 w-3 stroke-[1.5]" />
           </button>

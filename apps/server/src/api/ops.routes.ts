@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   API_ERROR_CODES,
   AiProviderConfigInputSchema,
@@ -13,6 +15,7 @@ import {
 } from '@navimark/shared';
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { EnvHttpProxyAgent, request } from 'undici';
 import { z } from 'zod';
 import { db } from '../db/index.js';
 import { auditLogs, bookmarks, groups, syncCursors, systemSettings, tags } from '../db/schema.js';
@@ -813,4 +816,155 @@ opsRoutes.delete('/logs', async (c) => {
   }
 
   return c.json({ ok: true, data: { mode: body.mode } });
+});
+
+// ============================================================================
+// 8. 项目版本信息与 GitHub 最新版本在线对照（30 分钟缓存，支持手动刷新）
+// ============================================================================
+const PROJECT_NAME = 'NaviMark';
+const PROJECT_REPO_SLUG = 'leon-521/NaviMark';
+const PROJECT_REPO_URL = 'https://github.com/leon-521/NaviMark';
+
+function readLocalAppVersion(): string {
+  const candidates = [
+    path.resolve(process.cwd(), 'package.json'),
+    path.resolve(process.cwd(), '../../package.json'),
+    path.resolve(import.meta.dirname ?? '.', '../../package.json'),
+  ];
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p)) {
+        const parsed = JSON.parse(fs.readFileSync(p, 'utf8')) as { version?: string };
+        if (parsed.version) return parsed.version;
+      }
+    } catch {
+      // try next
+    }
+  }
+  return '0.1.2';
+}
+
+function compareSemver(remote: string, local: string): number {
+  const parse = (v: string) =>
+    v
+      .replace(/^v/i, '')
+      .split('-')[0]!
+      .split('.')
+      .map((n) => Number.parseInt(n, 10) || 0);
+  const r = parse(remote);
+  const l = parse(local);
+  const len = Math.max(r.length, l.length, 3);
+  for (let i = 0; i < len; i += 1) {
+    const rv = r[i] ?? 0;
+    const lv = l[i] ?? 0;
+    if (rv !== lv) return rv > lv ? 1 : -1;
+  }
+  return 0;
+}
+
+let versionCheckCache: {
+  expiresAt: number;
+  latestVersion: string | null;
+  releaseUrl: string | null;
+  checkedAt: string;
+  checkError: string | null;
+} | null = null;
+
+opsRoutes.get('/version', async (c) => {
+  const forceRefresh = c.req.query('refresh') === '1' || c.req.query('refresh') === 'true';
+  const currentVersion = readLocalAppVersion();
+  const now = Date.now();
+
+  if (!forceRefresh && versionCheckCache && versionCheckCache.expiresAt > now) {
+    const hasUpdate = Boolean(
+      versionCheckCache.latestVersion &&
+        compareSemver(versionCheckCache.latestVersion, currentVersion) > 0,
+    );
+    return c.json({
+      ok: true,
+      data: {
+        projectName: PROJECT_NAME,
+        repoSlug: PROJECT_REPO_SLUG,
+        repoUrl: PROJECT_REPO_URL,
+        currentVersion,
+        latestVersion: versionCheckCache.latestVersion,
+        hasUpdate,
+        releaseUrl: versionCheckCache.releaseUrl,
+        checkedAt: versionCheckCache.checkedAt,
+        checkError: versionCheckCache.checkError,
+      },
+    });
+  }
+
+  const hasProxy = Boolean(
+    process.env.HTTPS_PROXY ||
+      process.env.https_proxy ||
+      process.env.HTTP_PROXY ||
+      process.env.http_proxy,
+  );
+  const dispatcher = hasProxy ? new EnvHttpProxyAgent({ connect: { timeout: 5000 } }) : undefined;
+
+  let latestVersion: string | null = null;
+  let releaseUrl: string | null = `${PROJECT_REPO_URL}/releases`;
+  let checkError: string | null = null;
+
+  try {
+    const headers = {
+      'user-agent': `NaviMark/${currentVersion}`,
+      accept: 'application/vnd.github+json',
+    };
+    const relRes = await request(
+      `https://api.github.com/repos/${PROJECT_REPO_SLUG}/releases/latest`,
+      { dispatcher, headers, headersTimeout: 5000, bodyTimeout: 5000 },
+    );
+
+    if (relRes.statusCode === 200) {
+      const rel = (await relRes.body.json()) as { tag_name?: string; html_url?: string };
+      latestVersion = rel.tag_name?.replace(/^v/i, '') ?? null;
+      releaseUrl = rel.html_url ?? releaseUrl;
+    } else {
+      await relRes.body.dump().catch(() => {});
+      // 尚未发布正式 Release 时回退读取最新 Git Tag
+      const tagRes = await request(
+        `https://api.github.com/repos/${PROJECT_REPO_SLUG}/tags?per_page=1`,
+        { dispatcher, headers, headersTimeout: 5000, bodyTimeout: 5000 },
+      );
+      if (tagRes.statusCode === 200) {
+        const tagsList = (await tagRes.body.json()) as Array<{ name?: string }>;
+        latestVersion = tagsList[0]?.name?.replace(/^v/i, '') ?? null;
+      } else {
+        await tagRes.body.dump().catch(() => {});
+        checkError = `GitHub API HTTP ${tagRes.statusCode}`;
+      }
+    }
+  } catch (err) {
+    checkError = err instanceof Error ? err.message : '无法连接 GitHub 检查版本';
+  } finally {
+    await dispatcher?.close().catch(() => {});
+  }
+
+  const checkedAt = new Date().toISOString();
+  versionCheckCache = {
+    expiresAt: now + (checkError ? 5 * 60_000 : 30 * 60_000),
+    latestVersion,
+    releaseUrl,
+    checkedAt,
+    checkError,
+  };
+
+  const hasUpdate = Boolean(latestVersion && compareSemver(latestVersion, currentVersion) > 0);
+  return c.json({
+    ok: true,
+    data: {
+      projectName: PROJECT_NAME,
+      repoSlug: PROJECT_REPO_SLUG,
+      repoUrl: PROJECT_REPO_URL,
+      currentVersion,
+      latestVersion,
+      hasUpdate,
+      releaseUrl,
+      checkedAt,
+      checkError,
+    },
+  });
 });
