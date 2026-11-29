@@ -13,6 +13,7 @@ import { db } from './db/index.js';
 import { groups } from './db/schema.js';
 import { type AppVariables, optionalAuthMiddleware } from './middleware/auth.js';
 import { globalErrorHandler } from './middleware/security.js';
+import { auditTrailMiddleware } from './services/audit-log.service.js';
 import { injectSpaMetaTags } from './services/html-meta.service.js';
 
 function isAllowedCorsOrigin(
@@ -98,8 +99,9 @@ export function createApp() {
   // 未命中的 /assets/* 直接返回 404，防止落入下方 SPA 兜底返回 HTML
   app.all('/assets/*', (c) => c.text('Asset Not Found', 404));
 
-  // 挂载认证上下文与 API v1 路由树
+  // 挂载认证上下文、操作审查/错误日志中间件与 API v1 路由树
   app.use('/api/v1/*', optionalAuthMiddleware);
+  app.use('/api/v1/*', auditTrailMiddleware);
   app.route('/api/v1', apiV1Router);
   // 未命中的 /api/* 返回 JSON 404，防止落入 SPA 兜底返回 200 HTML
   app.all('/api/*', (c) =>

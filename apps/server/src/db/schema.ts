@@ -204,3 +204,32 @@ export const syncCursors = sqliteTable('sync_cursors', {
   lastSyncAt: text('last_sync_at').notNull(),
   metaJson: text('meta_json').notNull().default('{}'),
 });
+
+// ============================================================================
+// 6. 操作审查与系统错误日志表
+// ============================================================================
+export const auditLogs = sqliteTable(
+  'audit_logs',
+  {
+    id: text('id').primaryKey(),
+    level: text('level', { enum: ['info', 'warn', 'error'] })
+      .notNull()
+      .default('info'),
+    category: text('category').notNull().default('system'),
+    action: text('action').notNull(),
+    message: text('message').notNull(),
+    actor: text('actor').notNull().default('system'),
+    method: text('method'),
+    path: text('path'),
+    statusCode: integer('status_code'),
+    durationMs: integer('duration_ms'),
+    ipAddress: text('ip_address'),
+    detailJson: text('detail_json'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_audit_logs_created_at').on(table.createdAt),
+    index('idx_audit_logs_level').on(table.level),
+    index('idx_audit_logs_category').on(table.category),
+  ],
+);

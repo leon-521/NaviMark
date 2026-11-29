@@ -23,6 +23,7 @@ import { embed, generateObject, generateText } from 'ai';
 import * as cheerio from 'cheerio';
 import { eq, isNull } from 'drizzle-orm';
 import { request } from 'undici';
+import { z } from 'zod';
 import { db, sqlite } from '../db/index.js';
 import { bookmarkEmbeddings, bookmarks, systemSettings } from '../db/schema.js';
 import { decryptSecret } from './crypto.service.js';
@@ -138,6 +139,7 @@ export async function classifyBookmarkWithAi(
   const { object } = await generateObject({
     model: provider(config.chatModel),
     schema: AiClassifyOutputSchema,
+    abortSignal: AbortSignal.timeout(25_000),
     prompt: [
       '你是 NaviMark 智能书签整理助手。请根据网页信息推荐最匹配的分组、2~4个精炼标签以及40~80字中文摘要。',
       `可选分组列表: ${input.existingGroups.join(', ') || '开发效率'}`,
@@ -152,6 +154,106 @@ export async function classifyBookmarkWithAi(
   });
 
   return object;
+}
+
+const BatchClassifySchema = z.object({
+  items: z.array(
+    z.object({
+      bookmarkId: z.string(),
+      suggestedGroup: z.string().min(1).max(60),
+      suggestedTags: z.array(z.string().max(40)).max(5),
+      summary: z.string().max(160),
+    }),
+  ),
+});
+
+/**
+ * 单次批量 Prompt 分类（一次 LLM 请求同时处理多条存量书签，彻底消除串行调用导致的 HTTP 504 网关超时）
+ * 若模型漏项或批量格式不兼容，自动以 3 并发单条补齐，并隔离单条异常
+ */
+export async function classifyBookmarksBatchWithAi(
+  config: ByokProviderConfig,
+  input: {
+    items: Array<{ id: string; url: string; title: string; description?: string | null }>;
+    existingGroups: string[];
+    existingTags: string[];
+  },
+): Promise<Map<string, AiClassifyOutput>> {
+  const resultMap = new Map<string, AiClassifyOutput>();
+  if (input.items.length === 0) return resultMap;
+
+  const provider = createOpenAICompatible({
+    name: 'navimark-byok',
+    baseURL: config.baseUrl,
+    apiKey: config.apiKey,
+  });
+
+  // 1. 优先单次批量结构化生成（通常 3~8 秒内即可完成 8~10 条）
+  try {
+    const compactList = input.items.map((bm) => ({
+      bookmarkId: bm.id,
+      title: bm.title.slice(0, 80),
+      url: bm.url.slice(0, 140),
+      description: (bm.description ?? '').slice(0, 100),
+    }));
+
+    const { object } = await generateObject({
+      model: provider(config.chatModel),
+      schema: BatchClassifySchema,
+      abortSignal: AbortSignal.timeout(40_000),
+      prompt: [
+        '你是 NaviMark 书签批量整理助手。请为下面每一条书签返回最匹配的分类名、2~4 个精炼标签以及 30~60 字中文简介。',
+        '严格要求：items 数组中必须保留每条输入对应的原始 bookmarkId，优先复用已有分类名称。',
+        `已有分类列表: ${input.existingGroups.join(', ') || '开发效率, 实用工具, 影音娱乐'}`,
+        `已有常用标签: ${input.existingTags.slice(0, 30).join(', ') || '无'}`,
+        `待整理书签 JSON:\n${JSON.stringify(compactList)}`,
+      ].join('\n'),
+    });
+
+    const validIds = new Set(input.items.map((i) => i.id));
+    for (const row of object.items) {
+      if (!validIds.has(row.bookmarkId)) continue;
+      resultMap.set(row.bookmarkId, {
+        suggestedGroup: row.suggestedGroup.trim() || input.existingGroups[0] || '未分类',
+        suggestedTags: row.suggestedTags
+          .map((t) => t.trim())
+          .filter(Boolean)
+          .slice(0, 5),
+        summary: row.summary.trim().slice(0, 160),
+      });
+    }
+  } catch {
+    // 批量模式不被模型支持或偶发超时，降级走下方有界并发逐条补齐
+  }
+
+  // 2. 对未命中的少量条目以并发度 3 补齐，避免串行超时
+  const missing = input.items.filter((bm) => !resultMap.has(bm.id));
+  if (missing.length > 0) {
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < missing.length) {
+        const idx = cursor;
+        cursor += 1;
+        const bm = missing[idx];
+        if (!bm) continue;
+        try {
+          const single = await classifyBookmarkWithAi(config, {
+            url: bm.url,
+            title: bm.title,
+            description: bm.description,
+            existingGroups: input.existingGroups,
+            existingTags: input.existingTags,
+          });
+          resultMap.set(bm.id, single);
+        } catch {
+          // 单条失败隔离，不影响同批其它书签返回
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(3, missing.length) }, () => worker()));
+  }
+
+  return resultMap;
 }
 
 export async function summarizeBookmarkWithAi(

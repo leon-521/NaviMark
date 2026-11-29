@@ -13,6 +13,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { Icon } from '@iconify/react';
 import type { PrivateGroupDTO } from '@navimark/shared';
 import { Badge, Button, Dialog, DialogContent, Input, Switch } from '@navimark/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,6 +22,7 @@ import {
   ArrowUp,
   ArrowUpToLine,
   Copy,
+  Folder,
   FolderPlus,
   GripVertical,
   Loader2,
@@ -651,9 +653,14 @@ function GroupRow({
           <GripVertical className="h-3.5 w-3.5 stroke-[1.5]" />
         </button>
 
-        <span className="font-medium text-[var(--nm-text)]">
-          {isChild ? '└ ' : ''}
-          {group.name}
+        <span className="inline-flex items-center gap-1.5 font-medium text-[var(--nm-text)]">
+          {isChild ? <span className="text-[var(--nm-text-3)]">└</span> : null}
+          {group.icon ? (
+            <Icon icon={group.icon} className="h-3.5 w-3.5 shrink-0 text-[var(--nm-text-2)]" />
+          ) : (
+            <Folder className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--nm-text-3)]" />
+          )}
+          <span>{group.name}</span>
         </span>
         <Badge active={group.visibility === 'private'}>{group.visibility}</Badge>
         {group.hasSharePassword ? (

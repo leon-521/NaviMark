@@ -11,6 +11,7 @@ import {
   Menu,
   Network,
   Palette,
+  ScrollText,
   Search,
   Shield,
   Tags,
@@ -24,6 +25,7 @@ import { clearOfflineSnapshot } from '../../lib/offline-sync.js';
 import { ThemeSwitcher } from '../theme/theme-switcher.js';
 import { AiPanel } from './panels/ai-panel.js';
 import { AppearancePanel } from './panels/appearance-panel.js';
+import { AuditLogsPanel } from './panels/audit-logs-panel.js';
 import { BookmarksPanel } from './panels/bookmarks-panel.js';
 import { EnginesPanel } from './panels/engines-panel.js';
 import { GovernancePanel } from './panels/governance-panel.js';
@@ -45,7 +47,8 @@ type AdminTab =
   | 'engines'
   | 'homelab'
   | 'ai'
-  | 'security';
+  | 'security'
+  | 'logs';
 
 const CONTENT_NAV: Array<{ id: AdminTab; label: string; icon: React.ReactNode }> = [
   { id: 'overview', label: '概览', icon: <LayoutDashboard className="h-4 w-4 stroke-[1.5]" /> },
@@ -66,6 +69,7 @@ const SYSTEM_NAV: Array<{ id: AdminTab; label: string; icon: React.ReactNode }> 
   { id: 'homelab', label: 'Homelab 与网络', icon: <Network className="h-4 w-4 stroke-[1.5]" /> },
   { id: 'ai', label: 'AI 引擎 (BYOK)', icon: <Bot className="h-4 w-4 stroke-[1.5]" /> },
   { id: 'security', label: '账号安全与会话', icon: <Shield className="h-4 w-4 stroke-[1.5]" /> },
+  { id: 'logs', label: '审查与日志', icon: <ScrollText className="h-4 w-4 stroke-[1.5]" /> },
 ];
 
 const VALID_ADMIN_TABS = new Set<AdminTab>([
@@ -80,6 +84,7 @@ const VALID_ADMIN_TABS = new Set<AdminTab>([
   'homelab',
   'ai',
   'security',
+  'logs',
 ]);
 
 export function AdminConsolePage() {
@@ -300,6 +305,8 @@ export function AdminConsolePage() {
             <HomelabPanel />
           ) : activeTab === 'ai' ? (
             <AiPanel />
+          ) : activeTab === 'logs' ? (
+            <AuditLogsPanel />
           ) : (
             <SecurityPanel />
           )}

@@ -1,5 +1,5 @@
 import type { AiArchitectOutput } from '@navimark/shared';
-import { Badge, Button } from '@navimark/ui';
+import { Badge, Button, Select } from '@navimark/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Bot, FolderTree, GitMerge, Loader2, RotateCcw, Wand2 } from 'lucide-react';
 import { useState } from 'react';
@@ -22,6 +22,7 @@ interface ArchitectAnalysis extends AiArchitectOutput {
 export function AiGovernancePanel() {
   const queryClient = useQueryClient();
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [batchLimit, setBatchLimit] = useState(8);
   const [previewRows, setPreviewRows] = useState<OrganizePreviewRow[]>([]);
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [architectResult, setArchitectResult] = useState<ArchitectAnalysis | null>(null);
@@ -52,7 +53,7 @@ export function AiGovernancePanel() {
     mutationFn: () =>
       apiRequest<OrganizePreviewRow[]>('/api/v1/ai/batch-organize/preview', {
         method: 'POST',
-        body: JSON.stringify({ limit: 15 }),
+        body: JSON.stringify({ limit: batchLimit }),
       }),
     onSuccess: (rows) => {
       setPreviewRows(rows);
@@ -197,7 +198,18 @@ export function AiGovernancePanel() {
               分批分析杂物箱未分类书签，生成变更预览表供勾选提交，支持一键回滚上次批量操作
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={String(batchLimit)}
+              onChange={(e) => setBatchLimit(Number(e.target.value) || 8)}
+              className="h-8 w-28 text-xs"
+              aria-label="单批分析数量"
+            >
+              <option value="5">每次 5 条</option>
+              <option value="8">每次 8 条</option>
+              <option value="12">每次 12 条</option>
+              <option value="16">每次 16 条</option>
+            </Select>
             {aiStatusQuery.data?.canRollbackLastBatch ? (
               <Button
                 variant="secondary"

@@ -48,7 +48,8 @@ export type OverviewTargetTab =
   | 'engines'
   | 'homelab'
   | 'ai'
-  | 'security';
+  | 'security'
+  | 'logs';
 
 interface WorkspaceBootstrapPayload {
   groups: PrivateGroupDTO[];

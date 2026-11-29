@@ -7,6 +7,7 @@ import {
   useSensors,
 } from '@dnd-kit/core';
 import { SortableContext, arrayMove, rectSortingStrategy } from '@dnd-kit/sortable';
+import { Icon } from '@iconify/react';
 import type {
   AppearanceConfigDTO,
   PrivateBookmarkDTO,
@@ -25,8 +26,6 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
-  Download,
-  ExternalLink,
   Eye,
   Folder,
   FolderOpen,
@@ -692,7 +691,9 @@ export function UnifiedHomePage() {
                           setMobileMenuOpen(false);
                         }}
                         icon={
-                          isPrivate ? (
+                          grp.icon ? (
+                            <Icon icon={grp.icon} className="h-4 w-4 shrink-0" />
+                          ) : isPrivate ? (
                             <Lock className="h-4 w-4 stroke-[1.5]" />
                           ) : (
                             <Folder className="h-4 w-4 stroke-[1.5]" />
@@ -723,7 +724,9 @@ export function UnifiedHomePage() {
                                 setMobileMenuOpen(false);
                               }}
                               icon={
-                                childPrivate ? (
+                                child.icon ? (
+                                  <Icon icon={child.icon} className="h-3.5 w-3.5 shrink-0" />
+                                ) : childPrivate ? (
                                   <Lock className="h-3.5 w-3.5 stroke-[1.5]" />
                                 ) : (
                                   <Folder className="h-3.5 w-3.5 stroke-[1.5]" />
@@ -801,36 +804,36 @@ export function UnifiedHomePage() {
         </div>
       </div>
 
-      {/* 底部固定区：扩展下载、访客预览与管理登录控制 */}
-      <div className="mt-3 shrink-0 space-y-1 border-t border-[var(--nm-border)] pt-3">
+      {/* 底部固定区：扩展下载、访客预览与管理登录控制（纯图标，悬停向上弹出文字提示） */}
+      <div className="mt-3 flex shrink-0 items-center justify-around gap-1.5 border-t border-[var(--nm-border)] pt-3">
         {siteConfig?.extensionDownloadUrl?.trim() &&
         sanitizeHttpUrl(siteConfig.extensionDownloadUrl.trim()) !== '#' ? (
           <a
             href={sanitizeHttpUrl(siteConfig.extensionDownloadUrl.trim())}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex h-8 w-full items-center justify-between rounded-lg px-2 text-xs text-[var(--nm-text-2)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
+            data-tip="下载浏览器扩展"
+            data-tip-pos="top"
+            data-tip-align="start"
+            aria-label="下载浏览器扩展"
+            className="nm-tip flex h-8 flex-1 items-center justify-center rounded-lg text-[var(--nm-text-2)] transition-colors hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
           >
-            <span className="flex items-center gap-2">
-              <Puzzle className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span>下载浏览器扩展</span>
-            </span>
-            <ExternalLink className="h-3 w-3 stroke-[1.5] text-[var(--nm-text-3)]" />
+            <Puzzle className="h-4 w-4 stroke-[1.5]" />
           </a>
         ) : (
           <button
             type="button"
+            data-tip="下载浏览器扩展"
+            data-tip-pos="top"
+            data-tip-align="start"
+            aria-label="下载浏览器扩展"
             onClick={() => {
               setExtGuideOpen(true);
               setMobileMenuOpen(false);
             }}
-            className="flex h-8 w-full cursor-pointer items-center justify-between rounded-lg px-2 text-xs text-[var(--nm-text-2)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
+            className="nm-tip flex h-8 flex-1 cursor-pointer items-center justify-center rounded-lg text-[var(--nm-text-2)] transition-colors hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
           >
-            <span className="flex items-center gap-2">
-              <Puzzle className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span>下载浏览器扩展</span>
-            </span>
-            <Download className="h-3 w-3 stroke-[1.5] text-[var(--nm-text-3)]" />
+            <Puzzle className="h-4 w-4 stroke-[1.5]" />
           </button>
         )}
 
@@ -838,30 +841,39 @@ export function UnifiedHomePage() {
           <>
             <button
               type="button"
+              data-tip={privacyPreviewMode ? '退出访客预览 (⇧P)' : '访客视角预览 (⇧P)'}
+              data-tip-pos="top"
+              aria-label={privacyPreviewMode ? '退出访客预览' : '访客视角预览'}
               onClick={togglePrivacyPreview}
-              className="flex h-8 w-full cursor-pointer items-center justify-between rounded-lg px-2 text-xs text-[var(--nm-text-2)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
+              className={`nm-tip flex h-8 flex-1 cursor-pointer items-center justify-center rounded-lg transition-colors ${
+                privacyPreviewMode
+                  ? 'bg-[var(--nm-accent-soft)] text-[var(--nm-accent-ink)]'
+                  : 'text-[var(--nm-text-2)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]'
+              }`}
             >
-              <span className="flex items-center gap-2">
-                <Eye className="h-3.5 w-3.5 stroke-[1.5]" />
-                {privacyPreviewMode ? '退出访客预览' : '访客视角预览'}
-              </span>
-              <Keycap>⇧P</Keycap>
+              <Eye className="h-4 w-4 stroke-[1.5]" />
             </button>
             <Link
               to="/admin"
-              className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-xs text-[var(--nm-text-2)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
+              data-tip="管理控制台 (/admin)"
+              data-tip-pos="top"
+              data-tip-align="end"
+              aria-label="管理控制台"
+              className="nm-tip flex h-8 flex-1 items-center justify-center rounded-lg text-[var(--nm-text-2)] transition-colors hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
             >
-              <Settings className="h-3.5 w-3.5 stroke-[1.5]" />
-              <span>管理控制台 (/admin)</span>
+              <Settings className="h-4 w-4 stroke-[1.5]" />
             </Link>
           </>
         ) : (
           <Link
             to="/login"
-            className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-xs text-[var(--nm-text-3)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
+            data-tip="管理员登录"
+            data-tip-pos="top"
+            data-tip-align="end"
+            aria-label="管理员登录"
+            className="nm-tip flex h-8 flex-1 items-center justify-center rounded-lg text-[var(--nm-text-3)] transition-colors hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
           >
-            <LogIn className="h-3.5 w-3.5 stroke-[1.5]" />
-            <span>管理员登录</span>
+            <LogIn className="h-4 w-4 stroke-[1.5]" />
           </Link>
         )}
       </div>
@@ -877,7 +889,7 @@ export function UnifiedHomePage() {
 
   return (
     <div
-      className="relative flex min-h-screen pb-16 lg:pb-0"
+      className="relative flex min-h-screen overflow-x-clip pb-16 lg:pb-0"
       style={
         hasCustomWallpaper && appearance
           ? {
@@ -917,12 +929,12 @@ export function UnifiedHomePage() {
 
       {/* 右侧主画布 */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="nm-topbar sticky top-0 z-20 flex h-14 items-center justify-between gap-3 px-4 lg:px-6">
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <header className="nm-topbar sticky top-0 z-20 flex h-14 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4 lg:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
             <Button
               variant="ghost"
               size="icon"
-              className="lg:hidden"
+              className="shrink-0 lg:hidden"
               aria-label="打开分组导航"
               onClick={() => setMobileMenuOpen(true)}
             >
@@ -931,17 +943,20 @@ export function UnifiedHomePage() {
             <button
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
-              className="flex h-9 w-full max-w-md cursor-pointer items-center justify-between rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)] px-3 text-xs text-[var(--nm-text-3)] transition-colors hover:border-[var(--nm-border-strong)]"
+              className="flex h-9 min-w-0 flex-1 max-w-md cursor-pointer items-center justify-between gap-2 overflow-hidden rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)] px-2.5 text-xs text-[var(--nm-text-3)] transition-colors hover:border-[var(--nm-border-strong)] sm:px-3"
             >
-              <span className="flex items-center gap-2 truncate">
+              <span className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
                 <Search className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
-                <span className="truncate">搜索书签、拼音首字母、@分组、#标签...</span>
+                <span className="truncate sm:hidden">搜索书签...</span>
+                <span className="hidden truncate sm:inline">
+                  搜索书签、拼音首字母、@分组、#标签...
+                </span>
               </span>
-              <Keycap className="hidden sm:inline-flex">⌘K</Keycap>
+              <Keycap className="hidden shrink-0 sm:inline-flex">⌘K</Keycap>
             </button>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {effectiveOwnerView ? (
               <Button
                 variant={showSwitchboard ? 'accent' : 'secondary'}

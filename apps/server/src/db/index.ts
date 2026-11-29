@@ -185,6 +185,25 @@ export async function bootstrapDatabase(target = { sqlite, db }) {
       meta_json TEXT NOT NULL DEFAULT '{}'
     );
 
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id TEXT PRIMARY KEY,
+      level TEXT NOT NULL DEFAULT 'info',
+      category TEXT NOT NULL DEFAULT 'system',
+      action TEXT NOT NULL,
+      message TEXT NOT NULL,
+      actor TEXT NOT NULL DEFAULT 'system',
+      method TEXT,
+      path TEXT,
+      status_code INTEGER,
+      duration_ms INTEGER,
+      ip_address TEXT,
+      detail_json TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_level ON audit_logs(level);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_category ON audit_logs(category);
+
     -- SQLite FTS5 全文检索虚拟表 (TECH_STACK 4.3)
     CREATE VIRTUAL TABLE IF NOT EXISTS bookmarks_fts USING fts5(
       bookmark_id UNINDEXED,

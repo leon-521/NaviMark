@@ -11,11 +11,11 @@ import {
   isSyncCircuitBreakerTripped,
   normalizeUrl,
 } from '@navimark/shared';
-import { and, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { db } from '../db/index.js';
-import { bookmarks, groups, syncCursors, systemSettings, tags } from '../db/schema.js';
+import { auditLogs, bookmarks, groups, syncCursors, systemSettings, tags } from '../db/schema.js';
 import { reloadHealthCheckSchedule } from '../jobs/scheduler.js';
 import { type AppVariables, requireOwnerMiddleware } from '../middleware/auth.js';
 import { classifyBookmarkWithAi } from '../services/ai-engine.service.js';
@@ -731,4 +731,86 @@ opsRoutes.put('/settings/ai', async (c) => {
 opsRoutes.delete('/settings/ai', (c) => {
   db.delete(systemSettings).where(eq(systemSettings.key, 'ai_provider')).run();
   return c.json({ ok: true, data: { cleared: true } });
+});
+
+// ============================================================================
+// 7. 管理后台操作审查与系统错误日志查询 / 清理
+// ============================================================================
+opsRoutes.get('/logs', (c) => {
+  const level = c.req.query('level') ?? 'all';
+  const category = c.req.query('category') ?? 'all';
+  const q = c.req.query('q')?.trim().toLowerCase() ?? '';
+  const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') ?? 50) || 50));
+  const offset = Math.max(0, Number(c.req.query('offset') ?? 0) || 0);
+
+  const conditions = [];
+  if (level === 'info' || level === 'warn' || level === 'error') {
+    conditions.push(eq(auditLogs.level, level));
+  }
+  if (category && category !== 'all') {
+    conditions.push(eq(auditLogs.category, category));
+  }
+
+  const allMatched = db
+    .select()
+    .from(auditLogs)
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
+    .orderBy(desc(auditLogs.createdAt))
+    .all();
+
+  const filtered = q
+    ? allMatched.filter((row) =>
+        `${row.message} ${row.action} ${row.path ?? ''} ${row.actor} ${row.detailJson ?? ''}`
+          .toLowerCase()
+          .includes(q),
+      )
+    : allMatched;
+
+  const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const recent24h = db
+    .select({ level: auditLogs.level })
+    .from(auditLogs)
+    .where(gte(auditLogs.createdAt, since24h))
+    .all();
+
+  let errors24h = 0;
+  let warns24h = 0;
+  for (const r of recent24h) {
+    if (r.level === 'error') errors24h += 1;
+    else if (r.level === 'warn') warns24h += 1;
+  }
+  const totalAll = db.select({ id: auditLogs.id }).from(auditLogs).all().length;
+
+  return c.json({
+    ok: true,
+    data: {
+      items: filtered.slice(offset, offset + limit),
+      total: filtered.length,
+      summary: {
+        total: totalAll,
+        actions24h: recent24h.length,
+        warns24h,
+        errors24h,
+      },
+    },
+  });
+});
+
+opsRoutes.delete('/logs', async (c) => {
+  const body = z
+    .object({
+      mode: z.enum(['older_than_30d', 'errors_only', 'all']).default('older_than_30d'),
+    })
+    .parse(await c.req.json().catch(() => ({})));
+
+  if (body.mode === 'all') {
+    db.delete(auditLogs).run();
+  } else if (body.mode === 'errors_only') {
+    db.delete(auditLogs).where(eq(auditLogs.level, 'error')).run();
+  } else {
+    const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    db.delete(auditLogs).where(lt(auditLogs.createdAt, cutoff)).run();
+  }
+
+  return c.json({ ok: true, data: { mode: body.mode } });
 });

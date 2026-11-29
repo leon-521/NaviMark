@@ -18,6 +18,7 @@ import {
   analyzeTaxonomyWithAi,
   answerBookmarkQuestionWithAi,
   classifyBookmarkWithAi,
+  classifyBookmarksBatchWithAi,
   decomposeTodoWithAi,
   diagnoseDeadLinkWithAi,
   enrichBookmarkMetadataWithAi,
@@ -252,25 +253,66 @@ aiRoutes.post('/batch-organize/preview', async (c) => {
     .all()
     .map((t) => t.name);
 
-  const suggestions = [];
-  for (const bm of candidates) {
-    const url = bm.urlWan ?? bm.urlLan ?? '';
-    if (!url) continue;
-    const suggestion = await classifyBookmarkWithAi(cfg, {
-      url,
-      title: bm.title,
-      description: bm.description,
-      existingGroups: existingGroupNames,
-      existingTags,
-    });
-    suggestions.push({
-      bookmarkId: bm.id,
-      title: bm.title,
-      currentGroupName: bm.groupId ? (groupNameMap.get(bm.groupId) ?? '杂物箱') : '杂物箱',
-      suggestedGroup: suggestion.suggestedGroup,
-      suggestedTags: suggestion.suggestedTags,
-      summary: suggestion.summary,
-    });
+  const validCandidates = candidates.filter((bm) => Boolean(bm.urlWan ?? bm.urlLan));
+  if (validCandidates.length === 0) {
+    return c.json({ ok: true, data: [] });
+  }
+
+  // 按每批 8 条并发批量 Prompt 分类，彻底解决串行调用 LLM 导致的 HTTP 504 网关超时
+  const CHUNK_SIZE = 8;
+  const chunks: Array<typeof validCandidates> = [];
+  for (let i = 0; i < validCandidates.length; i += CHUNK_SIZE) {
+    chunks.push(validCandidates.slice(i, i + CHUNK_SIZE));
+  }
+
+  const mergedMap = new Map<
+    string,
+    { suggestedGroup: string; suggestedTags: string[]; summary: string }
+  >();
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      const batchResult = await classifyBookmarksBatchWithAi(cfg, {
+        items: chunk.map((bm) => ({
+          id: bm.id,
+          url: bm.urlWan ?? bm.urlLan ?? '',
+          title: bm.title,
+          description: bm.description,
+        })),
+        existingGroups: existingGroupNames,
+        existingTags,
+      });
+      for (const [k, v] of batchResult.entries()) {
+        mergedMap.set(k, v);
+      }
+    }),
+  );
+
+  const suggestions = validCandidates
+    .map((bm) => {
+      const suggestion = mergedMap.get(bm.id);
+      if (!suggestion) return null;
+      return {
+        bookmarkId: bm.id,
+        title: bm.title,
+        currentGroupName: bm.groupId ? (groupNameMap.get(bm.groupId) ?? '杂物箱') : '杂物箱',
+        suggestedGroup: suggestion.suggestedGroup,
+        suggestedTags: suggestion.suggestedTags,
+        summary: suggestion.summary,
+      };
+    })
+    .filter((row): row is NonNullable<typeof row> => row !== null);
+
+  if (suggestions.length === 0 && validCandidates.length > 0) {
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: 'AI_BATCH_TIMEOUT',
+          message: 'AI 模型响应超时或未能返回结构化结果，请调小单批数量或检查模型连通性',
+        },
+      },
+      502,
+    );
   }
 
   return c.json({ ok: true, data: suggestions });

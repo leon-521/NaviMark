@@ -3,6 +3,7 @@ import type { Context, ErrorHandler } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { ZodError } from 'zod';
 import { env } from '../config/env.js';
+import { writeAuditLog } from '../services/audit-log.service.js';
 
 const MAX_RATE_LIMIT_BUCKETS = 10_000;
 const buckets = new Map<string, { count: number; resetAt: number }>();
@@ -102,6 +103,16 @@ export const globalErrorHandler: ErrorHandler = (err, c) => {
   }
 
   if (err.message.startsWith('SSRF_BLOCKED:')) {
+    writeAuditLog({
+      level: 'warn',
+      category: 'security',
+      action: 'security.ssrf_blocked',
+      message: err.message,
+      method: c.req.method,
+      path: c.req.path,
+      statusCode: 403,
+      ipAddress: resolveClientIp(c),
+    });
     return c.json(
       {
         ok: false,
@@ -115,6 +126,20 @@ export const globalErrorHandler: ErrorHandler = (err, c) => {
   }
 
   console.error('[navimark:server] Unhandled error:', err);
+  writeAuditLog({
+    level: 'error',
+    category: 'system',
+    action: 'system.unhandled_error',
+    message: err.message || '服务器内部错误',
+    method: c.req.method,
+    path: c.req.path,
+    statusCode: 500,
+    ipAddress: resolveClientIp(c),
+    detail: {
+      name: err.name,
+      stack: err.stack?.split('\n').slice(0, 8).join('\n'),
+    },
+  });
   return c.json(
     {
       ok: false,
