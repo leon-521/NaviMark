@@ -2,15 +2,31 @@ import type { PublicBookmarkDTO, PublicGroupDTO } from '@navimark/shared';
 import { Button, Input } from '@navimark/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Lock, Share2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiRequestError, apiRequest } from '../../lib/api-client.js';
 import { BookmarkIndexCard } from '../bookmarks/bookmark-index-card.js';
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia(query).matches : false,
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mql = window.matchMedia(query);
+    const onChange = (event: MediaQueryListEvent) => setMatches(event.matches);
+    setMatches(mql.matches);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, [query]);
+  return matches;
+}
 
 export function ShareGroupPage() {
   const { token } = useParams<{ token: string }>();
   const queryClient = useQueryClient();
   const [password, setPassword] = useState('');
+  const isMobileViewport = useMediaQuery('(max-width: 767px)');
 
   const shareQuery = useQuery({
     queryKey: ['public-share', token],
@@ -39,7 +55,7 @@ export function ShareGroupPage() {
     shareQuery.error.code === 'SHARE_PASSWORD_REQUIRED';
 
   return (
-    <div className="mx-auto min-h-screen max-w-5xl p-6">
+    <div className="mx-auto min-h-screen max-w-5xl p-4 sm:p-6">
       <header className="mb-8 flex items-center justify-between border-b border-[var(--nm-border)] pb-4">
         <div className="flex items-center gap-2.5">
           <Share2 className="h-4 w-4 stroke-[1.5] text-[var(--nm-accent)]" />
@@ -98,13 +114,14 @@ export function ShareGroupPage() {
           {shareQuery.error.message}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-2 md:gap-4 lg:grid-cols-3">
           {(shareQuery.data?.bookmarks ?? []).map((bm, idx) => (
             <BookmarkIndexCard
               key={bm.id}
               item={bm}
               index={idx}
               viewMode="card"
+              layout={isMobileViewport ? 'pinned-tile' : 'default'}
               activeRoute="wan"
               isOwnerView={false}
             />
