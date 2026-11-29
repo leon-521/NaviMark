@@ -16,6 +16,7 @@ import type {
   PublicSiteConfigDTO,
   SearchEnginePreset,
 } from '@navimark/shared';
+import { sanitizeHttpUrl } from '@navimark/shared';
 import { Badge, Button, Dialog, DialogContent, Keycap, Select } from '@navimark/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -147,14 +148,19 @@ export function UnifiedHomePage() {
   const [offlineCache, setOfflineCache] = useState<{
     groups: PublicGroupDTO[];
     bookmarks: PublicBookmarkDTO[];
-  }>({ groups: [], bookmarks: [] });
+    scope: 'public' | 'owner';
+  }>({ groups: [], bookmarks: [], scope: 'public' });
   const [routeFlash, setRouteFlash] = useState(false);
   const prevRouteRef = useRef(activeRoute);
 
   useEffect(() => {
     readOfflineSnapshot().then((snap) => {
       if (snap.bookmarks.length > 0 || snap.groups.length > 0) {
-        setOfflineCache({ groups: snap.groups, bookmarks: snap.bookmarks });
+        setOfflineCache({
+          groups: snap.groups,
+          bookmarks: snap.bookmarks,
+          scope: snap.scope,
+        });
       }
     });
   }, []);
@@ -195,7 +201,7 @@ export function UnifiedHomePage() {
     enabled: effectiveOwnerView,
   });
 
-  // 同步最新可见书签至 Dexie IndexedDB 离线缓存
+  // 同步最新可见书签至 Dexie IndexedDB 离线缓存（带作用域标记；退出登录后由 clearOfflineSnapshot 清理）
   useEffect(() => {
     const grps = effectiveOwnerView
       ? workspaceQuery.data?.groups
@@ -204,7 +210,7 @@ export function UnifiedHomePage() {
       ? workspaceQuery.data?.bookmarks
       : publicBootstrapQuery.data?.bookmarks;
     if (grps && bms) {
-      persistOfflineSnapshot(grps, bms);
+      persistOfflineSnapshot(grps, bms, effectiveOwnerView ? 'owner' : 'public');
     }
   }, [effectiveOwnerView, workspaceQuery.data, publicBootstrapQuery.data]);
 
@@ -291,22 +297,13 @@ export function UnifiedHomePage() {
     },
   });
 
-  if (setupQuery.data && !setupQuery.data.initialized) {
-    return <Navigate to="/setup" replace />;
-  }
-
-  if (
-    publicBootstrapQuery.error instanceof ApiRequestError &&
-    publicBootstrapQuery.error.status === 401 &&
-    !isLoggedOwner
-  ) {
-    return <Navigate to="/login" replace />;
-  }
-
   const serverGroups: Array<PublicGroupDTO | PrivateGroupDTO> = effectiveOwnerView
     ? (workspaceQuery.data?.groups ?? [])
     : (publicBootstrapQuery.data?.groups ?? []);
-  const activeGroups = serverGroups.length > 0 ? serverGroups : offlineCache.groups;
+  const canUseOfflineCache =
+    !isOnline && offlineCache.scope === (effectiveOwnerView ? 'owner' : 'public');
+  const activeGroups =
+    serverGroups.length > 0 || !canUseOfflineCache ? serverGroups : offlineCache.groups;
 
   const topLevelGroups = useMemo(
     () => activeGroups.filter((g) => g.parentId === null),
@@ -334,7 +331,7 @@ export function UnifiedHomePage() {
     ? (workspaceQuery.data?.bookmarks ?? [])
     : (publicBootstrapQuery.data?.bookmarks ?? []);
   const activeBookmarks: BookmarkCardItem[] =
-    serverBookmarks.length > 0 ? serverBookmarks : offlineCache.bookmarks;
+    serverBookmarks.length > 0 || !canUseOfflineCache ? serverBookmarks : offlineCache.bookmarks;
 
   const allTags = useMemo(() => {
     const map = new Map<string, { id: string; name: string; count: number }>();
@@ -481,6 +478,28 @@ export function UnifiedHomePage() {
 
     return sections;
   }, [filteredBookmarks, topLevelGroups, childrenByParent]);
+
+  const searchableBookmarks = useMemo(
+    () =>
+      activeBookmarks.map((b) => ({
+        ...b,
+        groupName: b.groupId ? (groupNameMap.get(b.groupId) ?? null) : '杂物箱',
+      })),
+    [activeBookmarks, groupNameMap],
+  );
+
+  // 所有 Hooks 调用完毕后再执行路由守卫重定向，严格遵循 React Rules of Hooks
+  if (setupQuery.data && !setupQuery.data.initialized) {
+    return <Navigate to="/setup" replace />;
+  }
+
+  if (
+    publicBootstrapQuery.error instanceof ApiRequestError &&
+    publicBootstrapQuery.error.status === 401 &&
+    !isLoggedOwner
+  ) {
+    return <Navigate to="/login" replace />;
+  }
 
   const openCreateDrawer = (targetGroupId?: string | null) => {
     setEditingBookmarkId(null);
@@ -784,9 +803,10 @@ export function UnifiedHomePage() {
 
       {/* 底部固定区：扩展下载、访客预览与管理登录控制 */}
       <div className="mt-3 shrink-0 space-y-1 border-t border-[var(--nm-border)] pt-3">
-        {siteConfig?.extensionDownloadUrl?.trim() ? (
+        {siteConfig?.extensionDownloadUrl?.trim() &&
+        sanitizeHttpUrl(siteConfig.extensionDownloadUrl.trim()) !== '#' ? (
           <a
-            href={siteConfig.extensionDownloadUrl.trim()}
+            href={sanitizeHttpUrl(siteConfig.extensionDownloadUrl.trim())}
             target="_blank"
             rel="noopener noreferrer"
             className="flex h-8 w-full items-center justify-between rounded-lg px-2 text-xs text-[var(--nm-text-2)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
@@ -848,17 +868,20 @@ export function UnifiedHomePage() {
     </div>
   );
 
+  const safeWallpaperUrl = appearance?.wallpaperUrl
+    ? sanitizeHttpUrl(appearance.wallpaperUrl, { allowRelativeAsset: true })
+    : '#';
   const hasCustomWallpaper =
-    Boolean(appearance?.wallpaperUrl) &&
+    safeWallpaperUrl !== '#' &&
     (appearance?.wallpaperType === 'bing' || appearance?.wallpaperType === 'custom');
 
   return (
     <div
       className="relative flex min-h-screen pb-16 lg:pb-0"
       style={
-        hasCustomWallpaper && appearance?.wallpaperUrl
+        hasCustomWallpaper && appearance
           ? {
-              backgroundImage: `linear-gradient(rgba(15,15,16,${appearance.overlayOpacity}), rgba(15,15,16,${appearance.overlayOpacity})), url(${appearance.wallpaperUrl})`,
+              backgroundImage: `linear-gradient(rgba(15,15,16,${appearance.overlayOpacity}), rgba(15,15,16,${appearance.overlayOpacity})), url("${safeWallpaperUrl.replace(/"/g, '%22')}")`,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
               backgroundAttachment: 'fixed',
@@ -1698,10 +1721,7 @@ export function UnifiedHomePage() {
       ) : null}
 
       <CommandPalette
-        bookmarks={activeBookmarks.map((b) => ({
-          ...b,
-          groupName: b.groupId ? (groupNameMap.get(b.groupId) ?? null) : '杂物箱',
-        }))}
+        bookmarks={searchableBookmarks}
         engines={publicBootstrapQuery.data?.searchEngines}
         isOwnerView={effectiveOwnerView}
         onRecordClick={recordClick}

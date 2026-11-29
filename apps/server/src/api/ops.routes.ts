@@ -5,6 +5,7 @@ import {
   AppearanceConfigSchema,
   HomelabNetworkConfigSchema,
   HomelabTelemetryConfigSchema,
+  PrivateGroupSchema,
   PublicSiteConfigSchema,
   SyncPushInputSchema,
   isSyncCircuitBreakerTripped,
@@ -218,10 +219,12 @@ opsRoutes.get('/sync/pull', (c) => {
     .from(groups)
     .where(and(gt(groups.updatedAt, since), isNull(groups.deletedAt)))
     .all()
-    .map((g) => ({
-      ...g,
-      hasSharePassword: Boolean(g.sharePasswordHash),
-    }));
+    .map((g) =>
+      PrivateGroupSchema.parse({
+        ...g,
+        hasSharePassword: Boolean(g.sharePasswordHash),
+      }),
+    );
 
   const updatedBookmarksRaw = db
     .select()
@@ -300,17 +303,26 @@ opsRoutes.post('/sync/push', async (c) => {
         : undefined;
 
     if (existing) {
-      // Last-Write-Wins：仅当客户端修改时间较新时覆盖
-      if (item.updatedAt >= existing.updatedAt) {
+      // Last-Write-Wins：仅当客户端修改时间较新时覆盖；未传出的 groupId / urlWan / urlLan 保留服务端原值防止被擦除
+      const incomingMs = Date.parse(item.updatedAt);
+      const existingMs = Date.parse(existing.updatedAt);
+      const isNewer =
+        !Number.isNaN(incomingMs) && !Number.isNaN(existingMs)
+          ? incomingMs >= existingMs
+          : item.updatedAt >= existing.updatedAt;
+      if (isNewer) {
+        const nextUrlWan = item.urlWan !== undefined ? item.urlWan : existing.urlWan;
+        const nextUrlLan = item.urlLan !== undefined ? item.urlLan : existing.urlLan;
+        const nextGroupId = item.groupId !== undefined ? item.groupId : existing.groupId;
         db.update(bookmarks)
           .set({
             title: item.title,
-            urlWan: item.urlWan,
-            urlLan: item.urlLan,
-            normalizedUrl: canonical || existing.normalizedUrl,
+            urlWan: nextUrlWan,
+            urlLan: nextUrlLan,
+            normalizedUrl: normalizeUrl(nextUrlWan ?? nextUrlLan ?? '') || existing.normalizedUrl,
             description: item.description ?? existing.description,
             notes: item.notes ?? existing.notes,
-            groupId: item.groupId,
+            groupId: nextGroupId,
             deletedAt: null,
             updatedAt: item.updatedAt,
           })
@@ -324,10 +336,10 @@ opsRoutes.post('/sync/push', async (c) => {
       db.insert(bookmarks)
         .values({
           id,
-          groupId: item.groupId,
+          groupId: item.groupId ?? null,
           title: item.title,
-          urlWan: item.urlWan,
-          urlLan: item.urlLan,
+          urlWan: item.urlWan ?? null,
+          urlLan: item.urlLan ?? null,
           normalizedUrl: canonical || null,
           description: item.description ?? null,
           notes: item.notes ?? null,
@@ -469,13 +481,19 @@ opsRoutes.get('/settings', (c) => {
       embeddingModel?: string;
       autoClassifyMode?: string;
     };
-    const decrypted = decryptSecret(raw.encryptedApiKey);
+    let maskedApiKey = '密钥失效，请重新填写';
+    try {
+      const decrypted = decryptSecret(raw.encryptedApiKey);
+      maskedApiKey = maskSecret(decrypted);
+    } catch {
+      // APP_SECRET 变更导致旧密文无法解密时，仍允许打开设置页重新配置
+    }
     aiPublicView = {
       baseUrl: raw.baseUrl,
       chatModel: raw.chatModel,
       embeddingModel: raw.embeddingModel ?? '',
       autoClassifyMode: raw.autoClassifyMode ?? 'suggest',
-      maskedApiKey: maskSecret(decrypted),
+      maskedApiKey,
     };
   }
 
@@ -597,6 +615,15 @@ opsRoutes.post('/upload/asset', async (c) => {
       400,
     );
   }
+  if (file.size > 10 * 1024 * 1024) {
+    return c.json(
+      {
+        ok: false,
+        error: { code: API_ERROR_CODES.VALIDATION_ERROR, message: '上传图片不能超过 10MB' },
+      },
+      400,
+    );
+  }
   const buffer = Buffer.from(await file.arrayBuffer());
   if (buffer.length > 10 * 1024 * 1024) {
     return c.json(
@@ -607,8 +634,18 @@ opsRoutes.post('/upload/asset', async (c) => {
       400,
     );
   }
-  const url = await saveUploadedImageAsset(buffer, kind);
-  return c.json({ ok: true, data: { url } }, 201);
+  try {
+    const url = await saveUploadedImageAsset(buffer, kind);
+    return c.json({ ok: true, data: { url } }, 201);
+  } catch {
+    return c.json(
+      {
+        ok: false,
+        error: { code: API_ERROR_CODES.VALIDATION_ERROR, message: '图片格式不受支持或文件已损坏' },
+      },
+      400,
+    );
+  }
 });
 
 opsRoutes.put('/settings/site', async (c) => {

@@ -7,7 +7,7 @@ import {
   extractDisplayHost,
   normalizeUrl,
 } from '@navimark/shared';
-import { eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db } from '../db/index.js';
 import { bookmarkTags, bookmarks } from '../db/schema.js';
@@ -93,7 +93,7 @@ governanceRoutes.post('/duplicates/merge', async (c) => {
   const redundantRows = db
     .select()
     .from(bookmarks)
-    .where(inArray(bookmarks.id, redundantIds))
+    .where(and(inArray(bookmarks.id, redundantIds), isNull(bookmarks.deletedAt)))
     .all();
 
   const extraClicks = redundantRows.reduce((sum, r) => sum + (r.clickCount ?? 0), 0);

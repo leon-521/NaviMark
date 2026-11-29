@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { GROUP_VISIBILITIES } from '../constants/index.js';
+import { isSafeHttpUrl } from '../utils/url.js';
 
 export const UpdateGroupInputSchema = z.object({
   parentId: z.string().nullable().optional(),
@@ -64,6 +65,7 @@ export const SearchEngineInputSchema = z.object({
     .string()
     .trim()
     .url('请输入合法的搜索 URL 模板')
+    .refine((val) => isSafeHttpUrl(val), '搜索 URL 模板必须以 http:// 或 https:// 开头')
     .refine((val) => val.includes('{query}'), 'URL 模板必须包含 {query} 占位符'),
   icon: z.string().max(60).default('search'),
   isDefault: z.boolean().default(false),
@@ -85,6 +87,7 @@ export const UpdateSearchEngineInputSchema = z.object({
     .string()
     .trim()
     .url()
+    .refine((val) => isSafeHttpUrl(val), '搜索 URL 模板必须以 http:// 或 https:// 开头')
     .refine((val) => val.includes('{query}'), 'URL 模板必须包含 {query} 占位符')
     .optional(),
   icon: z.string().max(60).optional(),

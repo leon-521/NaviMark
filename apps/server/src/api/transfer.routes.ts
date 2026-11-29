@@ -263,7 +263,10 @@ transferRoutes.get('/export', (c) => {
   const payload = {
     exportedAt: new Date().toISOString(),
     version: '1.0',
-    groups: activeGroups,
+    groups: activeGroups.map(({ sharePasswordHash: _omitted, ...safeGroup }) => ({
+      ...safeGroup,
+      hasSharePassword: Boolean(_omitted),
+    })),
     bookmarks: activeBookmarks.map((b) => ({
       ...b,
       tags: (tagMap.get(b.id) ?? []).map((t) => t.name),

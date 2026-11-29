@@ -5,6 +5,7 @@ import {
   AiBatchOrganizePreviewInputSchema,
   AiSemanticSearchInputSchema,
   PrivateBookmarkSchema,
+  isSafeHttpUrl,
   normalizeUrl,
 } from '@navimark/shared';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
@@ -373,11 +374,27 @@ aiRoutes.post('/batch-organize/rollback', (c) => {
 
   const snapshot = JSON.parse(row.valueJson) as { entries: BatchRollbackEntry[] };
   const now = new Date().toISOString();
+  let restoredCount = 0;
 
   for (const entry of snapshot.entries) {
+    const bmExists = db
+      .select({ id: bookmarks.id })
+      .from(bookmarks)
+      .where(eq(bookmarks.id, entry.bookmarkId))
+      .get();
+    if (!bmExists) continue;
+    let targetGroupId = entry.previousGroupId;
+    if (targetGroupId) {
+      const grpExists = db
+        .select({ id: groups.id })
+        .from(groups)
+        .where(and(eq(groups.id, targetGroupId), isNull(groups.deletedAt)))
+        .get();
+      if (!grpExists) targetGroupId = null;
+    }
     db.update(bookmarks)
       .set({
-        groupId: entry.previousGroupId,
+        groupId: targetGroupId,
         aiSummary: entry.previousAiSummary,
         updatedAt: now,
       })
@@ -385,11 +402,12 @@ aiRoutes.post('/batch-organize/rollback', (c) => {
       .run();
     syncBookmarkTagNames(entry.bookmarkId, entry.previousTags);
     upsertBookmarkFts(entry.bookmarkId);
+    restoredCount += 1;
   }
 
   db.delete(systemSettings).where(eq(systemSettings.key, 'ai_last_batch_rollback')).run();
 
-  return c.json({ ok: true, data: { restoredCount: snapshot.entries.length } });
+  return c.json({ ok: true, data: { restoredCount } });
 });
 
 // ============================================================================
@@ -632,6 +650,18 @@ aiRoutes.post('/architect/apply-group-split', async (c) => {
       404,
     );
   }
+  if (parent.parentId !== null) {
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: API_ERROR_CODES.VALIDATION_ERROR,
+          message: '分组最多支持 2 级层级，无法对二级子分组继续拆分子类',
+        },
+      },
+      400,
+    );
+  }
 
   const now = new Date().toISOString();
   let createdGroups = 0;
@@ -828,10 +858,15 @@ aiRoutes.post('/governance/smart-merge', async (c) => {
     })
     .parse(await c.req.json());
 
-  const allIds = [keepBookmarkId, ...mergeBookmarkIds];
-  const rows = db.select().from(bookmarks).where(inArray(bookmarks.id, allIds)).all();
+  const redundantIds = [...new Set(mergeBookmarkIds.filter((id) => id !== keepBookmarkId))];
+  const allIds = [keepBookmarkId, ...redundantIds];
+  const rows = db
+    .select()
+    .from(bookmarks)
+    .where(and(inArray(bookmarks.id, allIds), isNull(bookmarks.deletedAt)))
+    .all();
   const keepRow = rows.find((r) => r.id === keepBookmarkId);
-  const toMerge = rows.filter((r) => mergeBookmarkIds.includes(r.id));
+  const toMerge = rows.filter((r) => r.id !== keepBookmarkId && redundantIds.includes(r.id));
   if (!keepRow || toMerge.length === 0) {
     return c.json(
       { ok: false, error: { code: API_ERROR_CODES.NOT_FOUND, message: '待合并书签不存在' } },
@@ -980,6 +1015,7 @@ aiRoutes.post('/organize-tabs', async (c) => {
 
   let savedCount = 0;
   for (const item of organized.items) {
+    if (!isSafeHttpUrl(item.url)) continue;
     const norm = normalizeUrl(item.url);
     if (activeUrls.has(norm)) continue;
 
@@ -1037,7 +1073,7 @@ aiRoutes.post('/organize-tabs', async (c) => {
       collectionName: organized.collectionName,
       savedCount,
       skippedDuplicates: input.tabs.length - uniqueTabs.length,
-      shareUrl: shareToken ? `/share/${shareToken}` : null,
+      shareUrl: shareToken ? `/s/${shareToken}` : null,
       items: organized.items,
     },
   });

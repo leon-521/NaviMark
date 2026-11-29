@@ -20,7 +20,7 @@ import {
   tags,
 } from '../db/schema.js';
 import type { AppVariables } from '../middleware/auth.js';
-import { rateLimitMiddleware } from '../middleware/security.js';
+import { rateLimitMiddleware, shouldUseSecureCookie } from '../middleware/security.js';
 import { verifyPassword } from '../services/crypto.service.js';
 import { readAppearanceConfig } from './widgets.routes.js';
 
@@ -151,10 +151,38 @@ function getShareCookieName(token: string): string {
   return `nm_share_${token.slice(0, 12)}`;
 }
 
+function isSafeTimingEqual(a: string | undefined, b: string): boolean {
+  if (!a) return false;
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function isParentGroupAccessible(parentId: string | null): boolean {
+  if (!parentId) return true;
+  const parent = db.select().from(groups).where(eq(groups.id, parentId)).get();
+  return Boolean(parent && !parent.deletedAt && parent.visibility !== 'private');
+}
+
 publicRoutes.post(
   '/share/:token/verify',
   rateLimitMiddleware({ max: 15, windowMs: 60_000 }),
   async (c) => {
+    const siteConfig = readPublicSiteConfig();
+    if (siteConfig.accessMode === 'private_only' && !c.get('user')) {
+      return c.json(
+        {
+          ok: false,
+          error: {
+            code: API_ERROR_CODES.FORBIDDEN,
+            message: '当前站点为纯私有模式，未开放专题分享',
+          },
+        },
+        403,
+      );
+    }
+
     const token = c.req.param('token');
     const nowIso = new Date().toISOString();
     const sharedGroup = db
@@ -166,6 +194,7 @@ publicRoutes.post(
     if (
       !sharedGroup ||
       sharedGroup.visibility === 'private' ||
+      !isParentGroupAccessible(sharedGroup.parentId) ||
       (sharedGroup.shareExpiresAt && sharedGroup.shareExpiresAt < nowIso)
     ) {
       return c.json(
@@ -202,7 +231,7 @@ publicRoutes.post(
       setCookie(c, getShareCookieName(token), sig, {
         httpOnly: true,
         sameSite: 'Lax',
-        secure: env.nodeEnv === 'production',
+        secure: shouldUseSecureCookie(c),
         path: '/',
         maxAge: 24 * 60 * 60,
       });
@@ -213,6 +242,21 @@ publicRoutes.post(
 );
 
 publicRoutes.get('/share/:token', (c) => {
+  const siteConfig = readPublicSiteConfig();
+  const isOwner = Boolean(c.get('user'));
+  if (siteConfig.accessMode === 'private_only' && !isOwner) {
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: API_ERROR_CODES.FORBIDDEN,
+          message: '当前站点为纯私有模式，未开放专题分享',
+        },
+      },
+      403,
+    );
+  }
+
   const token = c.req.param('token');
   const nowIso = new Date().toISOString();
 
@@ -225,6 +269,7 @@ publicRoutes.get('/share/:token', (c) => {
   if (
     !sharedGroup ||
     sharedGroup.visibility === 'private' ||
+    !isParentGroupAccessible(sharedGroup.parentId) ||
     (sharedGroup.shareExpiresAt && sharedGroup.shareExpiresAt < nowIso)
   ) {
     return c.json(
@@ -239,12 +284,11 @@ publicRoutes.get('/share/:token', (c) => {
     );
   }
 
-  // 若分享分组设有访问密码，校验 HttpOnly 签名解锁凭证（管理员本人免密）
-  const isOwner = Boolean(c.get('user'));
+  // 若分享分组设有访问密码，使用恒定时间比对校验 HttpOnly 签名解锁凭证（管理员本人免密）
   if (sharedGroup.sharePasswordHash && !isOwner) {
     const providedSig = getCookie(c, getShareCookieName(token));
     const expectedSig = signShareUnlockCookie(token, sharedGroup.sharePasswordHash);
-    if (providedSig !== expectedSig) {
+    if (!isSafeTimingEqual(providedSig, expectedSig)) {
       return c.json(
         {
           ok: false,

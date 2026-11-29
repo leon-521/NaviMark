@@ -8,7 +8,7 @@ function escapeHtml(raw: string): string {
 
 /**
  * 轻量公开页 HTML Meta 动态注入（TECH_STACK 4.1）
- * 零 SSR 内存开销，确保社交平台与搜索引擎抓取公开导航页时具备准确标题与简介
+ * 零 SSR 内存开销，使用回调式 replace 防止标题/简介中的 $& / $' 等被正则错误展开
  */
 export function injectSpaMetaTags(
   rawHtml: string,
@@ -25,6 +25,6 @@ export function injectSpaMetaTags(
   ].join('\n    ');
 
   return rawHtml
-    .replace(/<title>.*?<\/title>/i, `<title>${safeTitle}</title>`)
-    .replace('</head>', `    ${ogTags}\n  </head>`);
+    .replace(/<title>.*?<\/title>/i, () => `<title>${safeTitle}</title>`)
+    .replace('</head>', () => `    ${ogTags}\n  </head>`);
 }

@@ -10,6 +10,7 @@
     "build": "wxt build",
     "build:firefox": "wxt build -b firefox",
     "zip": "wxt zip",
+    "zip:firefox": "wxt zip -b firefox --mv3",
     "typecheck": "wxt prepare && tsc --noEmit",
     "test": "pnpm -w exec vitest run apps/extension/__tests__"
   },

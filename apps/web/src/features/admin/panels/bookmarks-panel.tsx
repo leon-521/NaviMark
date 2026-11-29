@@ -33,7 +33,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '../../../lib/api-client.js';
 import { BookmarkDrawer } from '../../bookmarks/bookmark-drawer.js';
 
@@ -228,7 +228,12 @@ export function BookmarksPanel() {
     return list.sort((a, b) => a.sortOrder - b.sortOrder);
   }, [rawRows, sortMode, groupRankMap]);
 
-  const allSelected = displayRows.length > 0 && selectedIds.length === displayRows.length;
+  const visibleRowIds = useMemo(() => new Set(displayRows.map((r) => r.id)), [displayRows]);
+  const activeSelectedIds = useMemo(
+    () => selectedIds.filter((id) => visibleRowIds.has(id)),
+    [selectedIds, visibleRowIds],
+  );
+  const allSelected = displayRows.length > 0 && activeSelectedIds.length === displayRows.length;
   const missingIconCount = useMemo(
     () =>
       displayRows.filter(
@@ -447,10 +452,10 @@ export function BookmarksPanel() {
       ) : null}
 
       {/* 批量操作条 */}
-      {selectedIds.length > 0 ? (
+      {activeSelectedIds.length > 0 ? (
         <div className="nm-panel flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-xs">
           <span className="font-medium text-[var(--nm-accent-ink)]">
-            已选 {selectedIds.length} 条
+            已选 {activeSelectedIds.length} 条
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <Select
@@ -469,7 +474,7 @@ export function BookmarksPanel() {
               size="sm"
               onClick={() =>
                 batchMutation.mutate({
-                  bookmarkIds: selectedIds,
+                  bookmarkIds: activeSelectedIds,
                   action: 'move_group',
                   groupId: batchGroupId || null,
                 })
@@ -481,7 +486,7 @@ export function BookmarksPanel() {
               size="sm"
               onClick={() =>
                 batchMutation.mutate({
-                  bookmarkIds: selectedIds,
+                  bookmarkIds: activeSelectedIds,
                   action: 'set_visibility',
                   visibility: 'public',
                 })
@@ -493,7 +498,7 @@ export function BookmarksPanel() {
               size="sm"
               onClick={() =>
                 batchMutation.mutate({
-                  bookmarkIds: selectedIds,
+                  bookmarkIds: activeSelectedIds,
                   action: 'set_visibility',
                   visibility: 'private',
                 })
@@ -507,7 +512,7 @@ export function BookmarksPanel() {
                 disabled={batchAiEnrichMutation.isPending}
                 onClick={() =>
                   batchAiEnrichMutation.mutate({
-                    bookmarkIds: selectedIds,
+                    bookmarkIds: activeSelectedIds,
                   })
                 }
               >
@@ -520,7 +525,7 @@ export function BookmarksPanel() {
               disabled={backfillIconsMutation.isPending}
               onClick={() =>
                 backfillIconsMutation.mutate({
-                  bookmarkIds: selectedIds,
+                  bookmarkIds: activeSelectedIds,
                   force: true,
                 })
               }
@@ -532,7 +537,7 @@ export function BookmarksPanel() {
               size="sm"
               onClick={() =>
                 batchMutation.mutate({
-                  bookmarkIds: selectedIds,
+                  bookmarkIds: activeSelectedIds,
                   action: 'soft_delete',
                 })
               }
@@ -658,12 +663,18 @@ function BookmarkSortOrderInput({
   onCommit: (nextValue: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
+  const skipBlurCommitRef = useRef(false);
 
   useEffect(() => {
     setDraft(String(value));
   }, [value]);
 
   const commit = () => {
+    if (skipBlurCommitRef.current) {
+      skipBlurCommitRef.current = false;
+      setDraft(String(value));
+      return;
+    }
     const trimmed = draft.trim();
     if (!trimmed) {
       setDraft(String(value));
@@ -695,6 +706,7 @@ function BookmarkSortOrderInput({
         if (e.key === 'Enter') {
           e.currentTarget.blur();
         } else if (e.key === 'Escape') {
+          skipBlurCommitRef.current = true;
           setDraft(String(value));
           e.currentTarget.blur();
         }
@@ -818,7 +830,7 @@ function SortableBookmarkRow({
       <td className="px-3 py-3">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)] text-xs font-medium text-[var(--nm-text-2)]">
-            {bm.iconType === 'fetched' && bm.iconValue ? (
+            {(bm.iconType === 'fetched' || bm.iconType === 'upload') && bm.iconValue ? (
               <span className="nm-icon-mask flex h-6 w-6 items-center justify-center rounded-[6px] bg-[var(--nm-surface)]">
                 <img
                   src={bm.iconValue}

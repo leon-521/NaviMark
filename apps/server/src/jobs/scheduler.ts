@@ -15,32 +15,44 @@ let healthJob: Cron | null = null;
 let backupJob: Cron | null = null;
 let trashPurgeJob: Cron | null = null;
 let linkRotJob: Cron | null = null;
+let healthProbeRunning = false;
 
 async function runHealthProbeCycle(): Promise<void> {
-  const cfg = readHomelabConfig();
-  const targets = db
-    .select()
-    .from(bookmarks)
-    .where(and(eq(bookmarks.healthCheckEnabled, true), isNull(bookmarks.deletedAt)))
-    .all();
+  if (healthProbeRunning) return;
+  healthProbeRunning = true;
+  try {
+    const cfg = readHomelabConfig();
+    const targets = db
+      .select()
+      .from(bookmarks)
+      .where(and(eq(bookmarks.healthCheckEnabled, true), isNull(bookmarks.deletedAt)))
+      .all();
 
-  for (const bm of targets) {
-    const url = bm.urlLan || bm.urlWan;
-    if (!url) continue;
-    const raw = await probeBookmarkHealth({
-      targetUrl: url,
-      checkType: bm.healthCheckType,
-      ignoreSsl: bm.healthIgnoreSsl,
-    });
-    const debounced = evaluateHealthWithDebounce(bm.id, raw, bm.healthStatus, cfg.failureThreshold);
-    db.update(bookmarks)
-      .set({
-        healthStatus: debounced.status,
-        healthLatencyMs: debounced.latencyMs,
-        healthCheckedAt: new Date().toISOString(),
-      })
-      .where(eq(bookmarks.id, bm.id))
-      .run();
+    for (const bm of targets) {
+      const url = bm.urlLan || bm.urlWan;
+      if (!url) continue;
+      const raw = await probeBookmarkHealth({
+        targetUrl: url,
+        checkType: bm.healthCheckType,
+        ignoreSsl: bm.healthIgnoreSsl,
+      });
+      const debounced = evaluateHealthWithDebounce(
+        bm.id,
+        raw,
+        bm.healthStatus,
+        cfg.failureThreshold,
+      );
+      db.update(bookmarks)
+        .set({
+          healthStatus: debounced.status,
+          healthLatencyMs: debounced.latencyMs,
+          healthCheckedAt: new Date().toISOString(),
+        })
+        .where(eq(bookmarks.id, bm.id))
+        .run();
+    }
+  } finally {
+    healthProbeRunning = false;
   }
 }
 

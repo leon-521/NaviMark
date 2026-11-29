@@ -4,6 +4,7 @@ import {
   type SearchEnginePreset,
   extractDisplayHost,
   resolveBookmarkTargetUrl,
+  sanitizeHttpUrl,
 } from '@navimark/shared';
 import { Badge, Keycap } from '@navimark/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -86,8 +87,16 @@ export function CommandPalette({
 
   const localMatched = useMemo(() => searchIndex.search(query, 12), [searchIndex, query]);
 
+  // 切换至访客预览或退出登录时，立即重置私有 AI 检索与问答状态，防止泄露私有回答与引用
+  useEffect(() => {
+    if (!isOwnerView) {
+      setSearchMode('keyword');
+      ragAskMutation.reset();
+    }
+  }, [isOwnerView, ragAskMutation.reset]);
+
   const mergedResults = useMemo(() => {
-    if (searchMode !== 'semantic' || !semanticQuery.data?.length) {
+    if (!isOwnerView || searchMode !== 'semantic' || !semanticQuery.data?.length) {
       return localMatched.map((bm) => ({ bm, semanticLabel: null as string | null }));
     }
     const seen = new Set<string>();
@@ -105,7 +114,7 @@ export function CommandPalette({
       }
     }
     return out.slice(0, 14);
-  }, [localMatched, searchMode, semanticQuery.data]);
+  }, [isOwnerView, localMatched, searchMode, semanticQuery.data]);
 
   const activeEngine =
     engines[engineIdx % Math.max(1, engines.length)] ?? DEFAULT_SEARCH_ENGINES[0]!;
@@ -154,15 +163,25 @@ export function CommandPalette({
 
     const chosenEngine = matchedShortcutEngine ?? activeEngine;
     const finalQuery = matchedShortcutEngine ? prefixMatch.slice(1).join(' ') : clean;
-    const url = chosenEngine.urlTemplate.replace('{query}', encodeURIComponent(finalQuery));
-    window.open(url, '_blank', 'noopener,noreferrer');
+    const url = sanitizeHttpUrl(
+      chosenEngine.urlTemplate.replace('{query}', encodeURIComponent(finalQuery)),
+    );
+    if (url !== '#') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
     setCommandPaletteOpen(false);
   };
 
   const openBookmarkItem = (bm: SearchableBookmarkItem, invertRoute = false) => {
-    const targetUrl = resolveBookmarkTargetUrl(bm, isOwnerView ? activeRoute : 'wan', invertRoute);
+    const targetUrl = resolveBookmarkTargetUrl(
+      bm,
+      isOwnerView ? activeRoute : 'wan',
+      isOwnerView ? invertRoute : false,
+    );
     onRecordClick?.(bm.id);
-    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    if (targetUrl !== '#') {
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    }
     setCommandPaletteOpen(false);
   };
 
@@ -188,7 +207,13 @@ export function CommandPalette({
           value={selectedValue}
           onValueChange={setSelectedValue}
           onKeyDown={(e) => {
-            if (searchMode === 'rag' && e.key === 'Enter' && query.trim().length >= 2) {
+            if (
+              aiEnabled &&
+              searchMode === 'rag' &&
+              e.key === 'Enter' &&
+              query.trim().length >= 2 &&
+              !ragAskMutation.isPending
+            ) {
               e.preventDefault();
               ragAskMutation.mutate(query.trim());
               return;
@@ -199,7 +224,7 @@ export function CommandPalette({
               return;
             }
             const currentBm = mergedResults.find((m) => m.bm.id === selectedValue)?.bm;
-            if (e.key === 'Enter' && e.shiftKey && currentBm) {
+            if (e.key === 'Enter' && e.shiftKey && isOwnerView && currentBm) {
               e.preventDefault();
               openBookmarkItem(currentBm, true);
               return;
@@ -293,7 +318,7 @@ export function CommandPalette({
             </button>
           </div>
 
-          {searchMode === 'rag' ? (
+          {aiEnabled && searchMode === 'rag' ? (
             <div className="max-h-96 space-y-3 overflow-y-auto p-4 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--nm-text-3)]">

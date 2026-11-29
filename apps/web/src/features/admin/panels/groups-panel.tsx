@@ -29,7 +29,7 @@ import {
   Share2,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '../../../lib/api-client.js';
 import { GroupModal } from '../../bookmarks/group-modal.js';
 
@@ -119,7 +119,19 @@ export function GroupsPanel() {
     setSharePassword('');
     setClearPassword(false);
     setResetToken(false);
-    setExpiresAt(g.shareExpiresAt ? g.shareExpiresAt.slice(0, 16) : '');
+    if (g.shareExpiresAt) {
+      const d = new Date(g.shareExpiresAt);
+      if (!Number.isNaN(d.getTime())) {
+        const pad = (n: number) => String(n).padStart(2, '0');
+        setExpiresAt(
+          `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
+        );
+      } else {
+        setExpiresAt('');
+      }
+    } else {
+      setExpiresAt('');
+    }
   };
 
   const allGroups = groupsQuery.data ?? [];
@@ -536,12 +548,18 @@ function SortOrderInput({
   onCommit: (nextValue: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
+  const skipBlurCommitRef = useRef(false);
 
   useEffect(() => {
     setDraft(String(value));
   }, [value]);
 
   const commit = () => {
+    if (skipBlurCommitRef.current) {
+      skipBlurCommitRef.current = false;
+      setDraft(String(value));
+      return;
+    }
     const trimmed = draft.trim();
     if (!trimmed) {
       setDraft(String(value));
@@ -573,6 +591,7 @@ function SortOrderInput({
         if (e.key === 'Enter') {
           e.currentTarget.blur();
         } else if (e.key === 'Escape') {
+          skipBlurCommitRef.current = true;
           setDraft(String(value));
           e.currentTarget.blur();
         }

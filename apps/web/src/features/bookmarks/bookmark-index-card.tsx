@@ -330,14 +330,16 @@ export function BookmarkIndexCard({
         onMouseEnter={updatePopoverPlacement}
         className="group relative hover:z-30 focus-within:z-30"
       >
-        <a
-          href={primaryHref}
-          target={linkTarget}
-          rel={linkRel}
-          onClick={handleLinkClick}
+        <div
           className={`nm-ws-card nm-card-enter flex h-[48px] items-center justify-between gap-4 rounded-xl px-3.5 ${selectedRing} ${flashClass}`}
         >
-          <div className="flex min-w-0 items-center gap-3">
+          <a
+            href={primaryHref}
+            target={linkTarget}
+            rel={linkRel}
+            onClick={handleLinkClick}
+            className="flex min-w-0 flex-1 items-center gap-3 py-2"
+          >
             {batchMode ? (
               <input
                 type="checkbox"
@@ -355,7 +357,7 @@ export function BookmarkIndexCard({
                 {summaryText}
               </span>
             ) : null}
-          </div>
+          </a>
           <div className="flex shrink-0 items-center gap-3">
             {quickActions}
             {isOwnerView && item.healthCheckEnabled ? (
@@ -367,7 +369,7 @@ export function BookmarkIndexCard({
             ) : null}
             <span className="text-xs text-[var(--nm-text-3)] font-mono-num">{displayHost}</span>
           </div>
-        </a>
+        </div>
         {hoverPopover}
       </div>
     );
@@ -535,7 +537,7 @@ function IconSocket({
     <span
       className={`flex shrink-0 items-center justify-center border border-[var(--nm-border)] bg-[var(--nm-raised)] font-medium text-[var(--nm-text-2)] ${boxClass}`}
     >
-      {item.iconType === 'fetched' && item.iconValue ? (
+      {(item.iconType === 'fetched' || item.iconType === 'upload') && item.iconValue ? (
         <span
           className={`nm-icon-mask flex items-center justify-center bg-[var(--nm-surface)] ${imgMaskClass}`}
         >

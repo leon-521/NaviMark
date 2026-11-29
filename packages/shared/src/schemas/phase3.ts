@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BOOKMARK_VISIBILITIES } from '../constants/index.js';
+import { isSafeHttpUrl } from '../utils/url.js';
 
 export const DuplicateMergeInputSchema = z.object({
   keepBookmarkId: z.string().min(1, '请选择保留的主书签'),
@@ -14,20 +15,39 @@ export const LinkRotScanInputSchema = z.object({
 export type LinkRotScanInput = z.infer<typeof LinkRotScanInputSchema>;
 
 export const ApplyRedirectInputSchema = z.object({
-  targetUrl: z.string().url('请输入合法的重定向目标 URL'),
+  targetUrl: z
+    .string()
+    .url('请输入合法的重定向目标 URL')
+    .refine((val) => isSafeHttpUrl(val), '重定向目标必须为 http(s) URL'),
 });
 
-export const SyncPushItemSchema = z.object({
-  id: z.string().optional(),
-  groupId: z.string().nullable().default(null),
-  title: z.string().trim().min(1).max(200),
-  urlWan: z.string().trim().url().nullable().default(null),
-  urlLan: z.string().trim().url().nullable().default(null),
-  description: z.string().max(500).nullable().optional(),
-  notes: z.string().max(2000).nullable().optional(),
-  visibility: z.enum(BOOKMARK_VISIBILITIES).default('private'),
-  updatedAt: z.string(),
-});
+export const SyncPushItemSchema = z
+  .object({
+    id: z.string().optional(),
+    groupId: z.string().nullable().optional(),
+    title: z.string().trim().min(1).max(200),
+    urlWan: z
+      .string()
+      .trim()
+      .url()
+      .refine((val) => isSafeHttpUrl(val), '仅支持 http(s) 协议')
+      .nullable()
+      .optional(),
+    urlLan: z
+      .string()
+      .trim()
+      .url()
+      .refine((val) => isSafeHttpUrl(val), '仅支持 http(s) 协议')
+      .nullable()
+      .optional(),
+    description: z.string().max(500).nullable().optional(),
+    notes: z.string().max(2000).nullable().optional(),
+    visibility: z.enum(BOOKMARK_VISIBILITIES).default('private'),
+    updatedAt: z.string(),
+  })
+  .refine((data) => Boolean(data.urlWan || data.urlLan || data.id), {
+    message: '同步书签至少需包含有效链接或已存在 ID',
+  });
 export type SyncPushItem = z.infer<typeof SyncPushItemSchema>;
 
 export const SyncPushInputSchema = z.object({

@@ -1,5 +1,9 @@
 import net from 'node:net';
-import type { HealthCheckType, HealthStatus } from '@navimark/shared';
+import {
+  type HealthCheckType,
+  type HealthStatus,
+  isBlockedCloudMetadataHost,
+} from '@navimark/shared';
 import { Agent, request } from 'undici';
 
 export interface ProbeResult {
@@ -48,7 +52,18 @@ export async function probeBookmarkHealth(options: {
   checkType: HealthCheckType;
   ignoreSsl: boolean;
 }): Promise<ProbeResult> {
-  const parsed = new URL(options.targetUrl);
+  let parsed: URL;
+  try {
+    parsed = new URL(options.targetUrl);
+  } catch {
+    return { status: 'down', latencyMs: null };
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    return { status: 'down', latencyMs: null };
+  }
+  if (isBlockedCloudMetadataHost(parsed.hostname)) {
+    return { status: 'down', latencyMs: null };
+  }
   if (options.checkType === 'tcp') {
     const port = Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80));
     return probeTcpPort(parsed.hostname, port);

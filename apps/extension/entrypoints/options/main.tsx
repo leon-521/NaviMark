@@ -1,4 +1,4 @@
-import type { ThemeMode } from '@navimark/shared';
+import { type ThemeMode, isSafeHttpUrl } from '@navimark/shared';
 import { Badge, Button, Input, Select, Switch } from '@navimark/ui';
 import { AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
 import { StrictMode, useEffect, useState } from 'react';
@@ -17,8 +17,10 @@ import { EXT_THEME_PALETTES, applyDocumentTheme, resolveCanvasTheme } from '../.
 
 function OptionsApp() {
   const [form, setForm] = useState<ExtensionConnectionSettings>(DEFAULT_EXT_SETTINGS);
+  const [savedServerUrl, setSavedServerUrl] = useState('');
   const [siteDefaultTheme, setSiteDefaultTheme] = useState<ThemeMode>('dark');
   const [saved, setSaved] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [syncResult, setSyncResult] = useState<string | null>(null);
   const [breaker, setBreaker] = useState<CircuitBreakerState | null>(null);
@@ -27,6 +29,7 @@ function OptionsApp() {
     Promise.all([readExtSettings(), readCachedSiteConfig(), readCircuitBreakerState()]).then(
       ([extSettings, siteCfg, cb]) => {
         setForm(extSettings);
+        setSavedServerUrl(extSettings.serverUrl);
         const siteTheme = siteCfg?.defaultTheme ?? 'dark';
         setSiteDefaultTheme(siteTheme);
         applyDocumentTheme(resolveCanvasTheme(extSettings.themePreference, siteTheme));
@@ -35,21 +38,69 @@ function OptionsApp() {
     );
   }, []);
 
+  const sanitizeForm = (): ExtensionConnectionSettings | null => {
+    const cleanServer = form.serverUrl.trim().replace(/\/+$/, '');
+    const cleanProbe = form.lanProbeUrl.trim();
+    if (!isSafeHttpUrl(cleanServer)) {
+      setTestResult('请输入合法的服务端 http(s) 地址');
+      return null;
+    }
+    if (cleanProbe && !isSafeHttpUrl(cleanProbe)) {
+      setTestResult('局域网探针地址必须为合法的 http(s) 地址');
+      return null;
+    }
+    return {
+      ...form,
+      serverUrl: cleanServer,
+      apiToken: form.apiToken.trim(),
+      lanProbeUrl: cleanProbe,
+      syncFolderName: form.syncFolderName.trim() || 'NaviMark',
+    };
+  };
+
   const onSave = async () => {
-    await writeExtSettings(form);
-    applyDocumentTheme(resolveCanvasTheme(form.themePreference, siteDefaultTheme));
+    const next = sanitizeForm();
+    if (!next) return;
+    const serverChanged = savedServerUrl && savedServerUrl !== next.serverUrl;
+    await writeExtSettings(next);
+    setForm(next);
+    setSavedServerUrl(next.serverUrl);
+    applyDocumentTheme(resolveCanvasTheme(next.themePreference, siteDefaultTheme));
+
+    // 切换服务端地址时清理旧的同步游标、映射与缓存，并触发一次全量拉取防止跨服数据污染
+    if (serverChanged) {
+      await browser.storage.local.remove([
+        'nm_sync_cursor',
+        'nm_sync_mappings',
+        'nm_cached_bookmarks',
+        'nm_cached_groups',
+        'nm_cached_site',
+        'nm_cached_lan_probe_url',
+      ]);
+      browser.runtime
+        .sendMessage({ type: 'PULL_LATEST_SNAPSHOT', forceFull: true })
+        .catch(() => {});
+    }
+
+    setTestResult(null);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
 
   const onTestConnection = async () => {
+    const next = sanitizeForm();
+    if (!next) return;
     setTestResult('检测中...');
     try {
-      const base = form.serverUrl.replace(/\/+$/, '');
-      const res = await fetch(`${base}/api/v1/auth/me`, {
-        headers: { authorization: `Bearer ${form.apiToken}` },
-      });
-      const json = (await res.json()) as {
+      const headers: Record<string, string> = next.apiToken
+        ? { authorization: `Bearer ${next.apiToken}` }
+        : {};
+      const res = await fetch(`${next.serverUrl}/api/v1/auth/me`, { headers });
+      if (!res.ok) {
+        setTestResult(`服务端返回异常状态 (HTTP ${res.status})`);
+        return;
+      }
+      const json = (await res.json().catch(() => ({}))) as {
         data?: { authenticated: boolean; user?: { username: string } };
       };
       if (json.data?.authenticated) {
@@ -63,21 +114,34 @@ function OptionsApp() {
   };
 
   const triggerSync = async (opts?: { forceDeletes?: boolean; restoreFromCloud?: boolean }) => {
-    await writeExtSettings(form);
-    setSyncResult('正在执行同步...');
-    const res = (await browser.runtime.sendMessage({
-      type: 'RUN_BOOKMARK_SYNC',
-      ...opts,
-    })) as { status: string; pushed: number; pulled: number };
+    if (syncing) return;
+    const next = sanitizeForm();
+    if (!next) return;
+    setSyncing(true);
+    try {
+      await writeExtSettings(next);
+      setForm(next);
+      setSyncResult('正在执行同步...');
+      const res = (await browser.runtime.sendMessage({
+        type: 'RUN_BOOKMARK_SYNC',
+        ...opts,
+      })) as { status: string; pushed: number; pulled: number } | undefined;
 
-    const nextBreaker = await readCircuitBreakerState();
-    setBreaker(nextBreaker);
-    if (res?.status === 'circuit_open') {
-      setSyncResult('同步已熔断暂停，请在上方确认恢复或删除操作');
-    } else if (res?.status === 'ok') {
-      setSyncResult(`同步完成：推送 ${res.pushed} 条，拉取 ${res.pulled} 条`);
-    } else {
-      setSyncResult('请先配置服务端地址与有效 API Token');
+      const nextBreaker = await readCircuitBreakerState();
+      setBreaker(nextBreaker);
+      if (res?.status === 'circuit_open') {
+        setSyncResult('同步已熔断暂停，请在上方确认恢复或删除操作');
+      } else if (res?.status === 'ok') {
+        setSyncResult(`同步完成：推送 ${res.pushed} 条，拉取 ${res.pulled} 条`);
+      } else if (res?.status === 'error') {
+        setSyncResult('同步失败：请检查网络连接或 API Token 权限');
+      } else {
+        setSyncResult('请先配置服务端地址与有效 API Token');
+      }
+    } catch {
+      setSyncResult('同步通信异常，请重试');
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -226,6 +290,7 @@ function OptionsApp() {
         <div className="flex items-center justify-between rounded-lg border border-[var(--nm-border)] px-3 py-2.5 text-xs">
           <span className="text-[var(--nm-text-2)]">开启新标签页极速缓存启动台</span>
           <Switch
+            aria-label="开启新标签页极速缓存启动台"
             checked={form.enableNewTabOverride}
             onCheckedChange={(enableNewTabOverride) => setForm({ ...form, enableNewTabOverride })}
           />
@@ -240,9 +305,9 @@ function OptionsApp() {
           <CheckCircle2 className="h-3.5 w-3.5 stroke-[1.5]" />
           测试连接
         </Button>
-        <Button variant="secondary" onClick={() => triggerSync()}>
-          <RefreshCw className="h-3.5 w-3.5 stroke-[1.5]" />
-          立即同步书签
+        <Button variant="secondary" disabled={syncing} onClick={() => triggerSync()}>
+          <RefreshCw className={`h-3.5 w-3.5 stroke-[1.5] ${syncing ? 'animate-spin' : ''}`} />
+          {syncing ? '同步中...' : '立即同步书签'}
         </Button>
       </div>
 

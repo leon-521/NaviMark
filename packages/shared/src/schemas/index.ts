@@ -10,6 +10,14 @@ import {
   THEME_MODES,
   VIEW_MODES,
 } from '../constants/index.js';
+import { isSafeHttpUrl } from '../utils/url.js';
+
+export const httpUrlSchema = (message = '请输入合法的 http(s) URL') =>
+  z
+    .string()
+    .trim()
+    .url(message)
+    .refine((val) => isSafeHttpUrl(val), message);
 
 // ============================================================================
 // 统一 API 响应信封契约
@@ -144,7 +152,7 @@ export const PublicSiteConfigSchema = z
       .array(
         z.object({
           label: z.string(),
-          url: z.string().url(),
+          url: httpUrlSchema('请输入合法的社交链接 URL'),
         }),
       )
       .default([]),
@@ -167,7 +175,7 @@ export const SetupInitInputSchema = z.object({
   password: z.string().min(8, '密码长度至少 8 位').max(128),
   siteName: z.string().trim().min(1).max(60).default('NaviMark'),
   siteSubtitle: z.string().trim().max(140).default('个人效率启动台与自托管导航'),
-  siteUrl: z.string().trim().url().or(z.literal('')).default(''),
+  siteUrl: httpUrlSchema('请输入合法的站点 URL').or(z.literal('')).default(''),
   accessMode: z.enum(SITE_ACCESS_MODES).default('dual'),
 });
 export type SetupInitInput = z.infer<typeof SetupInitInputSchema>;
@@ -186,8 +194,8 @@ export const CreateBookmarkInputSchema = z
   .object({
     groupId: z.string().nullable().default(null),
     title: z.string().trim().min(1, '标题不能为空').max(200),
-    urlWan: z.string().trim().url('请输入合法的外网 URL').nullable().default(null),
-    urlLan: z.string().trim().url('请输入合法的内网 URL').nullable().default(null),
+    urlWan: httpUrlSchema('请输入合法的外网 http(s) URL').nullable().default(null),
+    urlLan: httpUrlSchema('请输入合法的内网 http(s) URL').nullable().default(null),
     description: z.string().max(500).nullable().default(null),
     notes: z.string().max(2000).nullable().default(null),
     iconType: z.enum(ICON_TYPES).default('letter'),
@@ -206,24 +214,29 @@ export const CreateBookmarkInputSchema = z
   });
 export type CreateBookmarkInput = z.infer<typeof CreateBookmarkInputSchema>;
 
-export const UpdateBookmarkInputSchema = z.object({
-  groupId: z.string().nullable().optional(),
-  title: z.string().trim().min(1).max(200).optional(),
-  urlWan: z.string().trim().url().nullable().optional(),
-  urlLan: z.string().trim().url().nullable().optional(),
-  description: z.string().max(500).nullable().optional(),
-  aiSummary: z.string().max(500).nullable().optional(),
-  notes: z.string().max(2000).nullable().optional(),
-  iconType: z.enum(ICON_TYPES).optional(),
-  iconValue: z.string().max(500).nullable().optional(),
-  visibility: z.enum(BOOKMARK_VISIBILITIES).optional(),
-  isPinned: z.boolean().optional(),
-  sortOrder: z.number().int().optional(),
-  tagNames: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
-  healthCheckEnabled: z.boolean().optional(),
-  healthCheckType: z.enum(HEALTH_CHECK_TYPES).optional(),
-  healthIgnoreSsl: z.boolean().optional(),
-});
+export const UpdateBookmarkInputSchema = z
+  .object({
+    groupId: z.string().nullable().optional(),
+    title: z.string().trim().min(1).max(200).optional(),
+    urlWan: httpUrlSchema('请输入合法的外网 http(s) URL').nullable().optional(),
+    urlLan: httpUrlSchema('请输入合法的内网 http(s) URL').nullable().optional(),
+    description: z.string().max(500).nullable().optional(),
+    aiSummary: z.string().max(500).nullable().optional(),
+    notes: z.string().max(2000).nullable().optional(),
+    iconType: z.enum(ICON_TYPES).optional(),
+    iconValue: z.string().max(500).nullable().optional(),
+    visibility: z.enum(BOOKMARK_VISIBILITIES).optional(),
+    isPinned: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).optional(),
+    tagNames: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+    healthCheckEnabled: z.boolean().optional(),
+    healthCheckType: z.enum(HEALTH_CHECK_TYPES).optional(),
+    healthIgnoreSsl: z.boolean().optional(),
+  })
+  .refine((data) => !(data.urlWan === null && data.urlLan === null), {
+    message: '外网地址与内网地址不能同时为空',
+    path: ['urlWan'],
+  });
 export type UpdateBookmarkInput = z.infer<typeof UpdateBookmarkInputSchema>;
 
 export const BatchBookmarkActionSchema = z.object({

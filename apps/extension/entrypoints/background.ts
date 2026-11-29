@@ -1,10 +1,27 @@
-import type { PublicSiteConfigDTO, SyncPullResponseDTO } from '@navimark/shared';
+import {
+  type PublicSiteConfigDTO,
+  type SyncPullResponseDTO,
+  isSafeHttpUrl,
+} from '@navimark/shared';
 import { runBrowserBookmarkSync } from '../lib/bookmark-sync.js';
 import { readCachedBookmarks, readCachedGroups, readExtSettings } from '../lib/storage.js';
 
+function escapeOmniboxXml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
 export default defineBackground(() => {
-  // 注册每 5 分钟后台静默增量同步
-  browser.alarms.create('navimark-incremental-sync', { periodInMinutes: 5 });
+  // 仅当定时任务不存在时注册每 5 分钟后台静默增量同步，避免 SW 每次唤醒重置倒计时
+  browser.alarms.get('navimark-incremental-sync').then((existing) => {
+    if (!existing) {
+      browser.alarms.create('navimark-incremental-sync', { periodInMinutes: 5 });
+    }
+  });
 
   browser.alarms.onAlarm.addListener(async (alarm) => {
     if (alarm.name !== 'navimark-incremental-sync') return;
@@ -12,7 +29,7 @@ export default defineBackground(() => {
   });
 
   // 监听 Content Script / Options / Popup / NewTab 消息
-  browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const msg = message as {
       type?: string;
       probeUrl?: string;
@@ -23,24 +40,32 @@ export default defineBackground(() => {
     };
 
     if (msg.type === 'LAN_PROBE') {
-      runExtensionLanProbe(msg.probeUrl, msg.timeoutMs ?? 800).then(sendResponse);
+      runExtensionLanProbe(sender, msg.probeUrl, msg.timeoutMs ?? 800)
+        .then(sendResponse)
+        .catch(() => sendResponse({ route: 'wan', latencyMs: null }));
       return true;
     }
 
     if (msg.type === 'PULL_LATEST_SNAPSHOT') {
-      pullIncrementalUpdates({ forceFull: msg.forceFull }).then(sendResponse);
+      pullIncrementalUpdates({ forceFull: msg.forceFull })
+        .then(sendResponse)
+        .catch(() => sendResponse({ ok: false }));
       return true;
     }
 
     if (msg.type === 'RUN_BOOKMARK_SYNC') {
       pullIncrementalUpdates()
-        .then(() =>
-          runBrowserBookmarkSync({
+        .then((pullRes) => {
+          if (!pullRes.ok) {
+            return { status: 'error' as const, pushed: 0, pulled: 0 };
+          }
+          return runBrowserBookmarkSync({
             forceDeletes: msg.forceDeletes,
             restoreFromCloud: msg.restoreFromCloud,
-          }),
-        )
-        .then(sendResponse);
+          });
+        })
+        .then(sendResponse)
+        .catch(() => sendResponse({ status: 'error', pushed: 0, pulled: 0 }));
       return true;
     }
 
@@ -55,46 +80,78 @@ export default defineBackground(() => {
     const matches = cached
       .filter(
         (b) =>
-          b.title.toLowerCase().includes(query) || (b.urlWan ?? '').toLowerCase().includes(query),
+          b.title.toLowerCase().includes(query) ||
+          (b.urlWan ?? '').toLowerCase().includes(query) ||
+          (b.urlLan ?? '').toLowerCase().includes(query),
       )
       .slice(0, 6);
 
     suggest(
-      matches.map((m) => ({
-        content: m.urlWan || m.urlLan || '',
-        description: `${m.title} — ${m.urlWan || m.urlLan || ''}`,
-      })),
+      matches
+        .filter((m) => isSafeHttpUrl(m.urlWan || m.urlLan))
+        .map((m) => {
+          const target = m.urlWan || m.urlLan || '';
+          return {
+            content: target,
+            description: `${escapeOmniboxXml(m.title)} — ${escapeOmniboxXml(target)}`,
+          };
+        }),
     );
   });
 
   browser.omnibox.onInputEntered.addListener(async (text) => {
-    if (text.startsWith('http://') || text.startsWith('https://')) {
+    if (isSafeHttpUrl(text)) {
       await browser.tabs.create({ url: text });
       return;
     }
     const settings = await readExtSettings();
-    await browser.tabs.create({ url: settings.serverUrl });
+    if (isSafeHttpUrl(settings.serverUrl)) {
+      await browser.tabs.create({ url: settings.serverUrl });
+    }
   });
 });
 
 async function runExtensionLanProbe(
+  sender: Browser.runtime.MessageSender,
   overrideUrl?: string,
   timeoutMs = 800,
 ): Promise<{ route: 'lan' | 'wan'; latencyMs: number | null }> {
   const settings = await readExtSettings();
+
+  // 安全防线：若消息来自普通网页 Content Script（sender.tab 存在），仅放行已配置的 NaviMark 主站 Origin，
+  // 并且绝不允许网页传入任意 overrideUrl，防止第三方恶意网站借扩展扫描用户局域网/本机端口
+  const isFromWebTab = Boolean(sender.tab?.url);
+  if (isFromWebTab) {
+    if (!isSafeHttpUrl(settings.serverUrl) || !sender.tab?.url) {
+      return { route: 'wan', latencyMs: null };
+    }
+    try {
+      const configuredOrigin = new URL(settings.serverUrl).origin;
+      const senderOrigin = new URL(sender.tab.url).origin;
+      if (senderOrigin !== configuredOrigin) {
+        return { route: 'wan', latencyMs: null };
+      }
+    } catch {
+      return { route: 'wan', latencyMs: null };
+    }
+  }
+
   const cachedProbe = await browser.storage.local.get('nm_cached_lan_probe_url');
-  const targetUrl =
-    overrideUrl?.trim() ||
+  const candidateUrl =
+    (!isFromWebTab ? overrideUrl?.trim() : '') ||
     settings.lanProbeUrl.trim() ||
     ((cachedProbe.nm_cached_lan_probe_url as string | undefined) ?? '').trim();
-  if (!targetUrl) return { route: 'wan', latencyMs: null };
+  if (!candidateUrl || !isSafeHttpUrl(candidateUrl)) {
+    return { route: 'wan', latencyMs: null };
+  }
 
+  const safeTimeout = Math.min(Math.max(200, timeoutMs), 5000);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(), safeTimeout);
   const start = performance.now();
 
   try {
-    const res = await fetch(targetUrl, {
+    const res = await fetch(candidateUrl, {
       method: 'GET',
       cache: 'no-store',
       signal: controller.signal,
@@ -114,7 +171,7 @@ async function pullIncrementalUpdates(options?: {
   forceFull?: boolean;
 }): Promise<{ ok: boolean }> {
   const settings = await readExtSettings();
-  if (!settings.serverUrl) return { ok: false };
+  if (!settings.serverUrl || !isSafeHttpUrl(settings.serverUrl)) return { ok: false };
 
   const base = settings.serverUrl.replace(/\/+$/, '');
   const authHeaders: Record<string, string> = settings.apiToken
@@ -133,34 +190,31 @@ async function pullIncrementalUpdates(options?: {
           data?: { site?: PublicSiteConfigDTO; homelab?: { probeUrl?: string } };
         };
         if (siteJson.ok && siteJson.data?.site) {
+          const probe = siteJson.data.homelab?.probeUrl?.trim() ?? '';
           await browser.storage.local.set({
             nm_cached_site: siteJson.data.site,
-            ...(siteJson.data.homelab?.probeUrl
-              ? { nm_cached_lan_probe_url: siteJson.data.homelab.probeUrl }
-              : {}),
+            nm_cached_lan_probe_url: probe,
           });
         }
       }
     } else {
       // 未配置 API Token 时，直接从公开 bootstrap 缓存站点主题、公开分组与公开书签，开箱即用
       const pubRes = await fetch(`${base}/api/v1/public/bootstrap`).catch(() => null);
-      if (pubRes?.ok) {
-        const pubJson = (await pubRes.json()) as {
-          ok?: boolean;
-          data?: {
-            site?: PublicSiteConfigDTO;
-            groups?: Array<Record<string, unknown>>;
-            bookmarks?: Array<Record<string, unknown>>;
-          };
+      if (!pubRes?.ok) return { ok: false };
+      const pubJson = (await pubRes.json()) as {
+        ok?: boolean;
+        data?: {
+          site?: PublicSiteConfigDTO;
+          groups?: Array<Record<string, unknown>>;
+          bookmarks?: Array<Record<string, unknown>>;
         };
-        if (pubJson.ok && pubJson.data) {
-          await browser.storage.local.set({
-            ...(pubJson.data.site ? { nm_cached_site: pubJson.data.site } : {}),
-            ...(pubJson.data.groups ? { nm_cached_groups: pubJson.data.groups } : {}),
-            ...(pubJson.data.bookmarks ? { nm_cached_bookmarks: pubJson.data.bookmarks } : {}),
-          });
-        }
-      }
+      };
+      if (!pubJson.ok || !pubJson.data) return { ok: false };
+      await browser.storage.local.set({
+        ...(pubJson.data.site ? { nm_cached_site: pubJson.data.site } : {}),
+        ...(pubJson.data.groups ? { nm_cached_groups: pubJson.data.groups } : {}),
+        ...(pubJson.data.bookmarks ? { nm_cached_bookmarks: pubJson.data.bookmarks } : {}),
+      });
       return { ok: true };
     }
 

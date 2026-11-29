@@ -80,7 +80,7 @@ function ExtIconSocket({
   serverUrl: string;
   size?: 'sm' | 'md' | 'lg';
 }) {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const boxClass =
     size === 'lg'
       ? 'h-12 w-12 rounded-[13px]'
@@ -96,22 +96,25 @@ function ExtIconSocket({
   const glyphClass = size === 'lg' ? 'h-6 w-6' : size === 'sm' ? 'h-4 w-4' : 'h-5 w-5';
   const letterClass = size === 'lg' ? 'text-base' : size === 'sm' ? 'text-xs' : 'text-sm';
 
-  const hasImage =
-    !imgFailed && (item.iconType === 'fetched' || item.iconType === 'upload') && item.iconValue;
+  const resolvedSrc =
+    (item.iconType === 'fetched' || item.iconType === 'upload') && item.iconValue
+      ? resolveAssetUrl(serverUrl, item.iconValue)
+      : null;
+  const hasImage = Boolean(resolvedSrc && failedSrc !== resolvedSrc);
 
   return (
     <span
       className={`flex shrink-0 items-center justify-center border border-[var(--nm-border)] bg-[var(--nm-raised)] font-medium text-[var(--nm-text-2)] ${boxClass}`}
     >
-      {hasImage && item.iconValue ? (
+      {hasImage && resolvedSrc ? (
         <span
           className={`nm-icon-mask flex items-center justify-center bg-[var(--nm-surface)] ${imgMaskClass}`}
         >
           <img
-            src={resolveAssetUrl(serverUrl, item.iconValue)}
+            src={resolvedSrc}
             alt=""
             loading="lazy"
-            onError={() => setImgFailed(true)}
+            onError={() => setFailedSrc(resolvedSrc)}
             className="h-full w-full object-cover"
           />
         </span>
@@ -410,12 +413,13 @@ function NewTabApp() {
   const toggleRoute = async () => {
     const next = activeRoute === 'lan' ? 'wan' : 'lan';
     setActiveRouteState(next);
+    setProbeLatencyMs(null);
     await writeExtActiveRoute(next);
   };
 
   const handleRagAsk = async () => {
     const q = query.trim();
-    if (!q || !settings.apiToken) return;
+    if (q.length < 2 || !settings.apiToken || ragLoading) return;
     setRagLoading(true);
     setRagError(null);
     try {
@@ -428,7 +432,7 @@ function NewTabApp() {
         },
         body: JSON.stringify({ question: q, limit: 12 }),
       });
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         data?: RagResponse;
         error?: { message?: string };

@@ -10,43 +10,51 @@ export default defineContentScript({
       const msg = message as { type?: string };
       if (msg?.type !== 'EXTRACT_PAGE_META') return false;
 
+      // SPA 路由切换时 document.title 会实时更新而 og:title 常停留在首屏，因此优先取 document.title
       const ogTitle = document
         .querySelector<HTMLMetaElement>('meta[property="og:title"]')
         ?.content?.trim();
-      const title = ogTitle || document.title?.trim() || location.hostname;
+      const title = document.title?.trim() || ogTitle || location.hostname;
 
       const description =
         document
           .querySelector<HTMLMetaElement>('meta[property="og:description"]')
           ?.content?.trim() ||
-        document.querySelector<HTMLMetaElement>('meta[name="description"]')?.content?.trim() ||
+        document.querySelector<HTMLMetaElement>('meta[name="description" i]')?.content?.trim() ||
+        document
+          .querySelector<HTMLMetaElement>('meta[name="twitter:description" i]')
+          ?.content?.trim() ||
         '';
 
+      const pickIconHref = (selector: string): string | null => {
+        const el = document.querySelector<HTMLLinkElement>(selector);
+        const raw = el?.getAttribute('href')?.trim();
+        return raw ? el?.href || null : null;
+      };
+
       const iconHref =
-        document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]')?.href ||
-        document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href ||
-        document.querySelector<HTMLLinkElement>('link[rel="shortcut icon"]')?.href ||
+        pickIconHref('link[rel="apple-touch-icon" i]') ||
+        pickIconHref('link[rel~="icon" i]') ||
         `${location.origin}/favicon.ico`;
 
       sendResponse({ title, description, faviconUrl: iconHref });
-      return true;
+      return false;
     });
 
-    // 2. 网页侧 LAN 探针桥接（绕过 HTTPS Mixed Content 拦截）
+    // 2. 网页侧 LAN 探针桥接（绕过 HTTPS Mixed Content 拦截；后台严格校验仅允许已配置主站 Origin 触发）
     window.addEventListener('message', async (event) => {
       if (event.source !== window || !event.data || typeof event.data !== 'object') return;
       const msg = event.data as {
         type?: string;
         requestId?: string;
-        probeUrl?: string;
         timeoutMs?: number;
       };
       if (msg.type !== 'NAVIMARK_LAN_PROBE_REQ' || !msg.requestId) return;
 
+      const targetOrigin = window.location.origin;
       try {
         const res = (await browser.runtime.sendMessage({
           type: 'LAN_PROBE',
-          probeUrl: msg.probeUrl,
           timeoutMs: msg.timeoutMs ?? 800,
         })) as { route: 'lan' | 'wan'; latencyMs: number | null };
 
@@ -57,7 +65,7 @@ export default defineContentScript({
             route: res?.route ?? 'wan',
             latencyMs: res?.latencyMs ?? null,
           },
-          '*',
+          targetOrigin,
         );
       } catch {
         window.postMessage(
@@ -67,7 +75,7 @@ export default defineContentScript({
             route: 'wan',
             latencyMs: null,
           },
-          '*',
+          targetOrigin,
         );
       }
     });

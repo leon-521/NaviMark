@@ -165,10 +165,38 @@ async function listLocalLeaves(folderId: string): Promise<LocalBookmarkLeaf[]> {
     }));
 }
 
+let syncInFlight: Promise<{
+  status: 'ok' | 'circuit_open' | 'unconfigured' | 'error';
+  pushed: number;
+  pulled: number;
+}> | null = null;
+
 export async function runBrowserBookmarkSync(options?: {
   forceDeletes?: boolean;
   restoreFromCloud?: boolean;
-}): Promise<{ status: 'ok' | 'circuit_open' | 'unconfigured'; pushed: number; pulled: number }> {
+}): Promise<{
+  status: 'ok' | 'circuit_open' | 'unconfigured' | 'error';
+  pushed: number;
+  pulled: number;
+}> {
+  if (syncInFlight) {
+    return syncInFlight;
+  }
+  const job = executeBrowserBookmarkSync(options).finally(() => {
+    syncInFlight = null;
+  });
+  syncInFlight = job;
+  return job;
+}
+
+async function executeBrowserBookmarkSync(options?: {
+  forceDeletes?: boolean;
+  restoreFromCloud?: boolean;
+}): Promise<{
+  status: 'ok' | 'circuit_open' | 'unconfigured' | 'error';
+  pushed: number;
+  pulled: number;
+}> {
   const settings = await readExtSettings();
   if (!settings.serverUrl || !settings.apiToken) {
     return { status: 'unconfigured', pushed: 0, pulled: 0 };
@@ -177,8 +205,54 @@ export async function runBrowserBookmarkSync(options?: {
   const folderId = await ensureSyncFolderId(settings.syncFolderName || 'NaviMark');
   const localLeaves = await listLocalLeaves(folderId);
   const remoteBookmarks = await readCachedBookmarks();
-  const mappings = options?.restoreFromCloud ? [] : await readSyncMappings();
+  const nowIso = new Date().toISOString();
 
+  // 从云端全量恢复模式：先按归一化 URL 复用本地尚存书签，仅补齐缺失条目，避免重复创建并绝不推送本地删除
+  if (options?.restoreFromCloud) {
+    const localByNorm = new Map(localLeaves.map((l) => [normalizeUrl(l.url), l]));
+    const nextMappings = new Map<string, SyncMappingRecord>();
+    let pulled = 0;
+
+    for (const remote of remoteBookmarks) {
+      const targetUrl = remote.urlWan || remote.urlLan;
+      if (!targetUrl) continue;
+      const existingLocal = localByNorm.get(normalizeUrl(targetUrl));
+      if (existingLocal) {
+        if (existingLocal.title !== remote.title || existingLocal.url !== targetUrl) {
+          await browser.bookmarks.update(existingLocal.chromeBookmarkId, {
+            title: remote.title,
+            url: targetUrl,
+          });
+          pulled += 1;
+        }
+        nextMappings.set(remote.id, {
+          chromeBookmarkId: existingLocal.chromeBookmarkId,
+          serverBookmarkId: remote.id,
+          contentHash: computeBookmarkHash(remote.title, targetUrl),
+          lastSyncedAt: nowIso,
+        });
+      } else {
+        const created = await browser.bookmarks.create({
+          parentId: folderId,
+          title: remote.title,
+          url: targetUrl,
+        });
+        nextMappings.set(remote.id, {
+          chromeBookmarkId: created.id,
+          serverBookmarkId: remote.id,
+          contentHash: computeBookmarkHash(remote.title, targetUrl),
+          lastSyncedAt: nowIso,
+        });
+        pulled += 1;
+      }
+    }
+
+    await writeSyncMappings([...nextMappings.values()]);
+    await writeCircuitBreakerState(null);
+    return { status: 'ok', pushed: 0, pulled };
+  }
+
+  const mappings = await readSyncMappings();
   const plan = computeThreeWaySyncDiff({
     localLeaves,
     remoteBookmarks,
@@ -186,24 +260,21 @@ export async function runBrowserBookmarkSync(options?: {
     direction: settings.syncDirection,
   });
 
-  if (plan.circuitBreakerTripped && !options?.forceDeletes && !options?.restoreFromCloud) {
+  if (plan.circuitBreakerTripped && !options?.forceDeletes) {
     await writeCircuitBreakerState({
       open: true,
       pendingDeleteIds: plan.pushDeleteIds,
       totalCount: Math.max(mappings.length, remoteBookmarks.length),
-      detectedAt: new Date().toISOString(),
+      detectedAt: nowIso,
     });
     return { status: 'circuit_open', pushed: 0, pulled: 0 };
   }
 
   const nextMappings = new Map(mappings.map((m) => [m.serverBookmarkId, m]));
-  const nowIso = new Date().toISOString();
+  const chromeToServerId = new Map(mappings.map((m) => [m.chromeBookmarkId, m.serverBookmarkId]));
 
-  // 推送变更至服务端
-  if (
-    plan.pushUpserts.length > 0 ||
-    (plan.pushDeleteIds.length > 0 && !options?.restoreFromCloud)
-  ) {
+  // 推送变更至服务端：若服务端拒绝（401 / 409 熔断 / 5xx）立即中止，绝不继续破坏本地或清空熔断态
+  if (plan.pushUpserts.length > 0 || plan.pushDeleteIds.length > 0) {
     const base = settings.serverUrl.replace(/\/+$/, '');
     const res = await fetch(`${base}/api/v1/ops/sync/push`, {
       method: 'POST',
@@ -221,32 +292,49 @@ export async function runBrowserBookmarkSync(options?: {
           visibility: 'private',
           updatedAt: u.updatedAt,
         })),
-        deleteIds: options?.restoreFromCloud ? [] : plan.pushDeleteIds,
+        deleteIds: plan.pushDeleteIds,
         forceDeletes: Boolean(options?.forceDeletes),
       }),
     });
 
-    if (res.ok) {
-      const json = (await res.json()) as {
-        data: { appliedIds: Array<{ localIndex: number; serverId: string }> };
-      };
-      for (const applied of json.data.appliedIds) {
-        const src = plan.pushUpserts[applied.localIndex];
-        if (!src) continue;
-        nextMappings.set(applied.serverId, {
-          chromeBookmarkId: src.chromeBookmarkId,
-          serverBookmarkId: applied.serverId,
-          contentHash: computeBookmarkHash(src.title, src.urlWan),
-          lastSyncedAt: nowIso,
-        });
-      }
-      for (const delId of plan.pushDeleteIds) {
-        if (!options?.restoreFromCloud) nextMappings.delete(delId);
-      }
+    if (res.status === 409) {
+      await writeCircuitBreakerState({
+        open: true,
+        pendingDeleteIds: plan.pushDeleteIds,
+        totalCount: Math.max(mappings.length, remoteBookmarks.length),
+        detectedAt: nowIso,
+      });
+      return { status: 'circuit_open', pushed: 0, pulled: 0 };
+    }
+
+    if (!res.ok) {
+      return { status: 'error', pushed: 0, pulled: 0 };
+    }
+
+    const json = (await res.json()) as {
+      ok?: boolean;
+      data?: { appliedIds: Array<{ localIndex: number; serverId: string }> };
+    };
+    if (!json.ok || !json.data) {
+      return { status: 'error', pushed: 0, pulled: 0 };
+    }
+
+    for (const applied of json.data.appliedIds) {
+      const src = plan.pushUpserts[applied.localIndex];
+      if (!src) continue;
+      nextMappings.set(applied.serverId, {
+        chromeBookmarkId: src.chromeBookmarkId,
+        serverBookmarkId: applied.serverId,
+        contentHash: computeBookmarkHash(src.title, src.urlWan),
+        lastSyncedAt: nowIso,
+      });
+    }
+    for (const delId of plan.pushDeleteIds) {
+      nextMappings.delete(delId);
     }
   }
 
-  // 应用云端变更到浏览器本地目录
+  // 应用云端变更到浏览器本地目录，并同步更新/清理映射表哈希，避免重复更新循环与孤儿映射
   for (const creation of plan.localCreations) {
     const created = await browser.bookmarks.create({
       parentId: folderId,
@@ -263,10 +351,23 @@ export async function runBrowserBookmarkSync(options?: {
 
   for (const upd of plan.localUpdates) {
     await browser.bookmarks.update(upd.chromeBookmarkId, { title: upd.title, url: upd.url });
+    const serverId = chromeToServerId.get(upd.chromeBookmarkId);
+    if (serverId) {
+      nextMappings.set(serverId, {
+        chromeBookmarkId: upd.chromeBookmarkId,
+        serverBookmarkId: serverId,
+        contentHash: computeBookmarkHash(upd.title, upd.url),
+        lastSyncedAt: nowIso,
+      });
+    }
   }
 
   for (const delChromeId of plan.localDeletes) {
     await browser.bookmarks.remove(delChromeId).catch(() => {});
+    const serverId = chromeToServerId.get(delChromeId);
+    if (serverId) {
+      nextMappings.delete(serverId);
+    }
   }
 
   await writeSyncMappings([...nextMappings.values()]);

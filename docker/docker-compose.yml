@@ -3,7 +3,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: ghcr.io/navimark/navimark:latest
+    image: ghcr.io/leon-521/navimark:latest
     container_name: navimark
     restart: unless-stopped
     ports:
@@ -14,7 +14,12 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - DATA_DIR=/data
-      - APP_SECRET=change-this-to-a-32-char-random-secret
+      # 建议通过 .env 或宿主机环境提供 32 位以上随机密钥；留空时服务端将在 /data/.app_secret 自动生成并持久化
+      - APP_SECRET=${APP_SECRET:-}
+      # Cookie 安全策略：auto（HTTPS 自动启用 Secure，内网 HTTP 亦可登录）| true | false
+      - COOKIE_SECURE=${COOKIE_SECURE:-auto}
+      # 部署在 Nginx / Caddy / Traefik 等反向代理后时请设为 true
+      - TRUST_PROXY=${TRUST_PROXY:-false}
       - TZ=Asia/Shanghai
       # 可选：取消注释以下环境变量可跳过 Web 端 /setup 初始化向导实现静默部署
       # - INIT_ADMIN_USER=admin

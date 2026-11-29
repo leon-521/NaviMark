@@ -366,7 +366,11 @@ workspaceRoutes.post('/groups/:id/share', async (c) => {
       visibility: nextVisibility,
       shareToken: nextToken,
       sharePasswordHash: nextPasswordHash,
-      shareExpiresAt: input.enabled ? (input.expiresAt ?? existing.shareExpiresAt) : null,
+      shareExpiresAt: input.enabled
+        ? input.expiresAt !== undefined
+          ? input.expiresAt
+          : existing.shareExpiresAt
+        : null,
       updatedAt: now,
     })
     .where(eq(groups.id, id))
@@ -549,6 +553,18 @@ workspaceRoutes.patch('/bookmarks/:id', async (c) => {
 
   const nextUrlWan = input.urlWan !== undefined ? input.urlWan : existing.urlWan;
   const nextUrlLan = input.urlLan !== undefined ? input.urlLan : existing.urlLan;
+  if (!nextUrlWan && !nextUrlLan) {
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: API_ERROR_CODES.VALIDATION_ERROR,
+          message: '外网地址与内网地址至少保留一项',
+        },
+      },
+      400,
+    );
+  }
   const normalized = normalizeUrl(nextUrlWan ?? nextUrlLan ?? '');
   const now = new Date().toISOString();
 

@@ -11,7 +11,6 @@ import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { authenticator } from 'otplib';
 import { z } from 'zod';
-import { env } from '../config/env.js';
 import { db } from '../db/index.js';
 import { apiTokens, sessions, systemSettings, users } from '../db/schema.js';
 import {
@@ -19,7 +18,11 @@ import {
   SESSION_COOKIE_NAME,
   requireOwnerMiddleware,
 } from '../middleware/auth.js';
-import { rateLimitMiddleware } from '../middleware/security.js';
+import {
+  rateLimitMiddleware,
+  resolveClientIp,
+  shouldUseSecureCookie,
+} from '../middleware/security.js';
 import {
   decryptSecret,
   encryptSecret,
@@ -87,7 +90,7 @@ authRoutes.post('/login', rateLimitMiddleware({ max: 10, windowMs: 60_000 }), as
       userId: user.id,
       tokenHash,
       userAgent: c.req.header('user-agent') ?? null,
-      ipAddress: c.req.header('x-forwarded-for') ?? null,
+      ipAddress: resolveClientIp(c),
       expiresAt: expiresAt.toISOString(),
       createdAt: now.toISOString(),
     })
@@ -96,7 +99,7 @@ authRoutes.post('/login', rateLimitMiddleware({ max: 10, windowMs: 60_000 }), as
   setCookie(c, SESSION_COOKIE_NAME, plainToken, {
     httpOnly: true,
     sameSite: 'Lax',
-    secure: env.nodeEnv === 'production',
+    secure: shouldUseSecureCookie(c),
     path: '/',
     expires: expiresAt,
   });

@@ -7,14 +7,26 @@ export interface SwitchProps
   onCheckedChange: (checked: boolean) => void;
 }
 
-export function Switch({ checked, onCheckedChange, className, disabled, ...props }: SwitchProps) {
+export function Switch({
+  checked,
+  onCheckedChange,
+  className,
+  disabled,
+  onClick,
+  ...props
+}: SwitchProps) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       disabled={disabled}
-      onClick={() => onCheckedChange(!checked)}
+      onClick={(e) => {
+        onClick?.(e);
+        if (!e.defaultPrevented) {
+          onCheckedChange(!checked);
+        }
+      }}
       className={cn(
         'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nm-accent)] disabled:cursor-not-allowed disabled:opacity-50',
         checked

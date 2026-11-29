@@ -1,4 +1,5 @@
 import type { ParsedImportBookmark, ParsedImportGroup } from '@navimark/shared';
+import { isSafeHttpUrl } from '@navimark/shared';
 import * as cheerio from 'cheerio';
 
 export interface ParsedImportBundle {
@@ -115,7 +116,7 @@ export function parseNetscapeHtml(rawHtml: string): ParsedImportBundle {
  * 解析 NaviMark JSON 完整备份文件
  */
 export function parseNaviMarkJson(rawJson: string): ParsedImportBundle {
-  const parsed = JSON.parse(rawJson) as {
+  let parsed: {
     groups?: Array<{
       id?: string;
       parentId?: string | null;
@@ -138,6 +139,14 @@ export function parseNaviMarkJson(rawJson: string): ParsedImportBundle {
       visibility?: 'inherit' | 'public' | 'private';
     }>;
   };
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return { groups: [], bookmarks: [] };
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    return { groups: [], bookmarks: [] };
+  }
 
   const idToGroup = new Map<string, { name: string; parentId: string | null }>();
   for (const g of parsed.groups ?? []) {
@@ -156,24 +165,28 @@ export function parseNaviMarkJson(rawJson: string): ParsedImportBundle {
     };
   });
 
-  const bookmarksOut: ParsedImportBookmark[] = (parsed.bookmarks ?? [])
-    .filter((b) => Boolean(b.urlWan || b.url || b.urlLan))
-    .map((b) => {
-      const grpRef = b.groupId ? idToGroup.get(b.groupId) : undefined;
-      const parentGrpRef = grpRef?.parentId ? idToGroup.get(grpRef.parentId) : undefined;
-      return {
-        title: b.title,
-        urlWan: b.urlWan ?? b.url ?? null,
-        urlLan: b.urlLan ?? null,
-        description: b.description ?? null,
-        notes: b.notes ?? null,
-        groupName: b.groupName ?? grpRef?.name ?? null,
-        parentGroupName: b.parentGroupName ?? parentGrpRef?.name ?? null,
-        tags: (b.tags ?? []).map((t) => (typeof t === 'string' ? t : t.name)).filter(Boolean),
-        isPinned: Boolean(b.isPinned),
-        visibility: b.visibility ?? 'inherit',
-      };
+  const bookmarksOut: ParsedImportBookmark[] = [];
+  for (const b of parsed.bookmarks ?? []) {
+    const rawWan = b.urlWan ?? b.url ?? null;
+    const rawLan = b.urlLan ?? null;
+    const safeWan = rawWan && isSafeHttpUrl(rawWan) ? rawWan : null;
+    const safeLan = rawLan && isSafeHttpUrl(rawLan) ? rawLan : null;
+    if (!safeWan && !safeLan) continue;
+    const grpRef = b.groupId ? idToGroup.get(b.groupId) : undefined;
+    const parentGrpRef = grpRef?.parentId ? idToGroup.get(grpRef.parentId) : undefined;
+    bookmarksOut.push({
+      title: b.title || safeWan || safeLan || 'Untitled',
+      urlWan: safeWan,
+      urlLan: safeLan,
+      description: b.description ?? null,
+      notes: b.notes ?? null,
+      groupName: b.groupName ?? grpRef?.name ?? null,
+      parentGroupName: b.parentGroupName ?? parentGrpRef?.name ?? null,
+      tags: (b.tags ?? []).map((t) => (typeof t === 'string' ? t : t.name)).filter(Boolean),
+      isPinned: Boolean(b.isPinned),
+      visibility: b.visibility ?? 'inherit',
     });
+  }
 
   return { groups: groupsOut, bookmarks: bookmarksOut };
 }

@@ -131,7 +131,6 @@ export const TRACKING_QUERY_PARAMS = new Set([
   'dclid',
   'msclkid',
   'spm',
-  'from',
   'igshid',
   'mc_cid',
   'mc_eid',

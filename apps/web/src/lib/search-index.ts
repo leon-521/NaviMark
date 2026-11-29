@@ -59,13 +59,15 @@ export class BookmarkSearchEngine {
     this.miniSearch.removeAll();
     this.itemsById.clear();
 
-    const docs: IndexedDoc[] = items.map((item) => {
+    const docs: IndexedDoc[] = [];
+    for (const item of items) {
+      if (this.itemsById.has(item.id)) continue;
       this.itemsById.set(item.id, item);
       const pyFull = pinyin(item.title, { toneType: 'none', type: 'array' }).join('');
       const pyInit = pinyin(item.title, { pattern: 'first', toneType: 'none', type: 'array' }).join(
         '',
       );
-      return {
+      docs.push({
         id: item.id,
         title: item.title,
         pinyinFull: pyFull.toLowerCase(),
@@ -73,8 +75,8 @@ export class BookmarkSearchEngine {
         tagsText: item.tags.map((t) => t.name).join(' '),
         domain: extractDisplayHost(item.urlWan ?? item.urlLan),
         summary: [item.description, item.aiSummary].filter(Boolean).join(' '),
-      };
-    });
+      });
+    }
 
     this.miniSearch.addAll(docs);
   }

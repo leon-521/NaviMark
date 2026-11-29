@@ -20,6 +20,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { GlidingNavGroup } from '../../components/gliding-nav-group.js';
 import { apiRequest } from '../../lib/api-client.js';
+import { clearOfflineSnapshot } from '../../lib/offline-sync.js';
 import { ThemeSwitcher } from '../theme/theme-switcher.js';
 import { AiPanel } from './panels/ai-panel.js';
 import { AppearancePanel } from './panels/appearance-panel.js';
@@ -95,9 +96,15 @@ export function AdminConsolePage() {
     setActiveTabState(resolved);
   }, [tabParam]);
 
-  const setActiveTab = (tab: AdminTab) => {
+  const setActiveTab = (tab: AdminTab, sub?: string) => {
     setActiveTabState(tab);
-    setSearchParams(tab === 'overview' ? {} : { tab }, { replace: true });
+    if (tab === 'overview' && !sub) {
+      setSearchParams({}, { replace: true });
+    } else if (sub) {
+      setSearchParams({ tab, sub }, { replace: true });
+    } else {
+      setSearchParams({ tab }, { replace: true });
+    }
   };
 
   const authQuery = useQuery({
@@ -111,12 +118,21 @@ export function AdminConsolePage() {
   const logoutMutation = useMutation({
     mutationFn: () => apiRequest('/api/v1/auth/logout', { method: 'POST' }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['auth-me'] });
+      await clearOfflineSnapshot();
+      queryClient.clear();
       navigate('/', { replace: true });
     },
   });
 
-  if (authQuery.data && !authQuery.data.authenticated) {
+  if (authQuery.isPending) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-xs text-[var(--nm-text-3)]">
+        正在验证管理员会话...
+      </div>
+    );
+  }
+
+  if (authQuery.isError || !authQuery.data?.authenticated) {
     return <Navigate to="/login" replace />;
   }
 

@@ -1,5 +1,10 @@
 import { Icon } from '@iconify/react';
-import type { PrivateBookmarkDTO, PrivateGroupDTO, TagDTO } from '@navimark/shared';
+import {
+  type PrivateBookmarkDTO,
+  type PrivateGroupDTO,
+  type TagDTO,
+  sanitizeHttpUrl,
+} from '@navimark/shared';
 import { Badge, Button } from '@navimark/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -76,7 +81,7 @@ function formatShortDate(iso: string | null | undefined): string {
 export function OverviewPanel({
   onNavigateTab,
 }: {
-  onNavigateTab: (tab: OverviewTargetTab) => void;
+  onNavigateTab: (tab: OverviewTargetTab, sub?: string) => void;
 }) {
   const queryClient = useQueryClient();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -89,7 +94,7 @@ export function OverviewPanel({
   });
 
   const trashQuery = useQuery({
-    queryKey: ['admin-trash-bookmarks'],
+    queryKey: ['admin-trash'],
     queryFn: () => apiRequest<PrivateBookmarkDTO[]>('/api/v1/workspace/bookmarks?trash=true'),
   });
 
@@ -311,7 +316,7 @@ export function OverviewPanel({
             onClick={() => {
               queryClient.invalidateQueries({ queryKey: ['workspace-bootstrap'] });
               queryClient.invalidateQueries({ queryKey: ['admin-backups'] });
-              queryClient.invalidateQueries({ queryKey: ['admin-trash-bookmarks'] });
+              queryClient.invalidateQueries({ queryKey: ['admin-trash'] });
             }}
           >
             <RefreshCw
@@ -504,7 +509,7 @@ export function OverviewPanel({
                 const grpName = bm.groupId
                   ? (stats.groupMap.get(bm.groupId)?.name ?? '—')
                   : '杂物箱';
-                const targetUrl = bm.urlWan || bm.urlLan;
+                const targetUrl = sanitizeHttpUrl(bm.urlWan || bm.urlLan);
                 return (
                   <div
                     key={bm.id}
@@ -512,7 +517,7 @@ export function OverviewPanel({
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--nm-border)] bg-[var(--nm-raised)] text-[11px] text-[var(--nm-text-2)]">
-                        {bm.iconType === 'fetched' && bm.iconValue ? (
+                        {(bm.iconType === 'fetched' || bm.iconType === 'upload') && bm.iconValue ? (
                           <span className="nm-icon-mask flex h-5 w-5 items-center justify-center rounded-[5px] bg-[var(--nm-surface)]">
                             <img
                               src={bm.iconValue}
@@ -571,11 +576,11 @@ export function OverviewPanel({
                             : bm.healthStatus}
                         </span>
                       )}
-                      {targetUrl ? (
+                      {targetUrl !== '#' ? (
                         <a
                           href={targetUrl}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           title={`访问 ${bm.title}`}
                           className="rounded p-1 text-[var(--nm-text-3)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
                         >
@@ -653,7 +658,7 @@ export function OverviewPanel({
               }
               ok={stats.deadLinkCount === 0}
               actionLabel={stats.deadLinkCount > 0 ? '去处理' : '去巡检'}
-              onAction={() => onNavigateTab('governance')}
+              onAction={() => onNavigateTab('governance', 'dead-links')}
             />
             <HealthCheckRow
               icon={<Trash2 className="h-4 w-4 stroke-[1.5]" />}
@@ -665,7 +670,7 @@ export function OverviewPanel({
               }
               ok={trashCount === 0}
               actionLabel={trashCount > 0 ? '查看回收站' : undefined}
-              onAction={() => onNavigateTab('governance')}
+              onAction={() => onNavigateTab('governance', 'transfer-trash')}
             />
           </div>
         </section>

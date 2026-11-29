@@ -205,6 +205,13 @@ export function BookmarkDrawer({
 
   const saveMutation = useMutation({
     mutationFn: async (force: boolean) => {
+      const trimmedIcon = iconValue.trim();
+      const effectiveIconType = iconType !== 'letter' && !trimmedIcon ? 'letter' : iconType;
+      const effectiveIconValue =
+        effectiveIconType === 'letter'
+          ? trimmedIcon || title.trim().slice(0, 1).toUpperCase() || null
+          : trimmedIcon;
+
       const payload = {
         groupId: groupId || null,
         title: title.trim(),
@@ -212,8 +219,8 @@ export function BookmarkDrawer({
         urlLan: urlLan.trim() || null,
         description: description.trim() || null,
         notes: notes.trim() || null,
-        iconType,
-        iconValue: iconValue.trim() || title.trim().slice(0, 1).toUpperCase() || null,
+        iconType: effectiveIconType,
+        iconValue: effectiveIconValue,
         visibility,
         isPinned,
         sortOrder: Math.max(0, Math.floor(Number(sortOrder) || 0)),
