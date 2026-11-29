@@ -52,7 +52,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router';
 import { GlidingNavGroup } from '../../components/gliding-nav-group.js';
 import { ApiRequestError, apiRequest } from '../../lib/api-client.js';
@@ -96,6 +96,11 @@ export function UnifiedHomePage() {
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [extGuideOpen, setExtGuideOpen] = useState(false);
+  const [sidebarTagsExpanded, setSidebarTagsExpanded] = useState(false);
+  const [tagBarExpanded, setTagBarExpanded] = useState(false);
+  const [tagBarHasOverflow, setTagBarHasOverflow] = useState(false);
+  const tagBarListRef = useRef<HTMLDivElement | null>(null);
+  const isMobileViewport = useMediaQuery('(max-width: 767px)');
 
   // 前台增改抽屉与分组弹窗状态
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -401,6 +406,30 @@ export function UnifiedHomePage() {
     }
   }, [selectedTag, scopedTags]);
 
+  // 切换分类时重置右侧标签栏折叠态，PC 与移动端统一默认展示两排
+  useEffect(() => {
+    void selectedGroupId;
+    setTagBarExpanded(false);
+  }, [selectedGroupId]);
+
+  // 监测右侧标签栏是否超出两排（单行 24px + 间距 6px + 第二行 24px = 54px）
+  useLayoutEffect(() => {
+    void scopedTags.length;
+    void tagBarExpanded;
+    const el = tagBarListRef.current;
+    if (!el || !showTagBar) {
+      setTagBarHasOverflow(false);
+      return;
+    }
+    const measure = () => {
+      setTagBarHasOverflow(el.scrollHeight > 58);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [scopedTags.length, showTagBar, tagBarExpanded]);
+
   const filteredBookmarks = useMemo(() => {
     if (!selectedTag) return groupScopedBookmarks;
     return groupScopedBookmarks.filter((bm) => bm.tags.some((t) => t.name === selectedTag));
@@ -599,6 +628,14 @@ export function UnifiedHomePage() {
   };
 
   const siteTitle = publicBootstrapQuery.data?.site.siteName ?? 'NaviMark';
+  const useMobileTileLayout = isMobileViewport && viewMode !== 'list';
+
+  const SIDEBAR_TAG_LIMIT = 10;
+  const displayedSidebarTags =
+    !sidebarTagsExpanded && allTags.length > SIDEBAR_TAG_LIMIT
+      ? allTags.slice(0, SIDEBAR_TAG_LIMIT)
+      : allTags;
+  const hiddenSidebarTagCount = Math.max(0, allTags.length - displayedSidebarTags.length);
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
@@ -833,33 +870,53 @@ export function UnifiedHomePage() {
             ) : null}
           </div>
           {allTags.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5 px-2">
-              {allTags.map((t) => (
+            <>
+              <div className="flex flex-wrap gap-1.5 px-2">
+                {displayedSidebarTags.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      const nextTag = selectedTag === t.name ? null : t.name;
+                      if (
+                        nextTag &&
+                        selectedGroupId !== 'all' &&
+                        !groupScopedBookmarks.some((bm) =>
+                          bm.tags.some((bt) => bt.name === nextTag),
+                        )
+                      ) {
+                        setExpandedGroupId(null);
+                        setSelectedGroupId('all');
+                      }
+                      setSelectedTag(nextTag);
+                      setMobileMenuOpen(false);
+                    }}
+                    className="cursor-pointer"
+                  >
+                    <Badge active={selectedTag === t.name}>
+                      #{t.name}
+                      <span className="ml-1 opacity-65 font-mono-num">{t.count}</span>
+                    </Badge>
+                  </button>
+                ))}
+              </div>
+              {allTags.length > SIDEBAR_TAG_LIMIT ? (
                 <button
-                  key={t.id}
                   type="button"
-                  onClick={() => {
-                    const nextTag = selectedTag === t.name ? null : t.name;
-                    if (
-                      nextTag &&
-                      selectedGroupId !== 'all' &&
-                      !groupScopedBookmarks.some((bm) => bm.tags.some((bt) => bt.name === nextTag))
-                    ) {
-                      setExpandedGroupId(null);
-                      setSelectedGroupId('all');
-                    }
-                    setSelectedTag(nextTag);
-                    setMobileMenuOpen(false);
-                  }}
-                  className="cursor-pointer"
+                  onClick={() => setSidebarTagsExpanded((v) => !v)}
+                  className="mt-2 inline-flex cursor-pointer items-center gap-1 px-2 text-[11px] font-medium text-[var(--nm-accent-ink)] transition-opacity hover:opacity-80"
                 >
-                  <Badge active={selectedTag === t.name}>
-                    #{t.name}
-                    <span className="ml-1 opacity-65 font-mono-num">{t.count}</span>
-                  </Badge>
+                  <span>
+                    {sidebarTagsExpanded ? '收起标签' : `展开其余 ${hiddenSidebarTagCount} 个标签`}
+                  </span>
+                  {sidebarTagsExpanded ? (
+                    <ChevronUp className="h-3 w-3 stroke-[1.5]" />
+                  ) : (
+                    <ChevronDown className="h-3 w-3 stroke-[1.5]" />
+                  )}
                 </button>
-              ))}
-            </div>
+              ) : null}
+            </>
           ) : (
             <div className="px-2 text-[11px] leading-relaxed text-[var(--nm-text-3)]">
               暂无标签
@@ -1218,9 +1275,9 @@ export function UnifiedHomePage() {
           ) : null}
 
           <section>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h2 className="text-xs font-medium text-[var(--nm-text-2)]">
+            <div className="mb-4 flex items-center justify-between gap-2 md:flex-wrap">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
+                <h2 className="truncate text-xs font-medium text-[var(--nm-text-2)]">
                   {selectedGroupId === 'all'
                     ? '全部书签'
                     : selectedGroupId === 'pinned'
@@ -1236,7 +1293,7 @@ export function UnifiedHomePage() {
                   <button
                     type="button"
                     onClick={() => setSelectedTag(null)}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded bg-[var(--nm-accent-soft)] px-1.5 py-0.5 text-[11px] text-[var(--nm-accent-ink)]"
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded bg-[var(--nm-accent-soft)] px-1.5 py-0.5 text-[11px] text-[var(--nm-accent-ink)]"
                   >
                     #{selectedTag}
                     <X className="h-2.5 w-2.5" />
@@ -1244,10 +1301,49 @@ export function UnifiedHomePage() {
                 ) : null}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5 md:flex-wrap md:gap-2">
                 {selectedGroupId === 'all' && !selectedTag ? (
                   <>
-                    <div className="inline-flex h-8 items-center gap-0.5 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)] p-0.5">
+                    {/* 移动端紧凑切换：单按钮切换按分类/平铺 + 单胶囊循环切换 4/8/12，确保与标题单行对齐 */}
+                    <button
+                      type="button"
+                      data-tip={
+                        groupByCategory
+                          ? '当前按分类展示，点击切换平铺'
+                          : '当前平铺展示，点击按分类展示'
+                      }
+                      aria-label={groupByCategory ? '切换为平铺展示' : '切换为按分类展示'}
+                      onClick={() => setGroupByCategory((v) => !v)}
+                      className={`nm-tip inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border transition-colors duration-[180ms] md:hidden ${
+                        groupByCategory
+                          ? 'border-[var(--nm-accent)]/40 bg-[var(--nm-accent-soft)] text-[var(--nm-accent-ink)]'
+                          : 'border-[var(--nm-border)] bg-[var(--nm-raised)] text-[var(--nm-text-2)]'
+                      }`}
+                    >
+                      {groupByCategory ? (
+                        <Layers className="h-3.5 w-3.5 stroke-[1.5]" />
+                      ) : (
+                        <Rows3 className="h-3.5 w-3.5 stroke-[1.5]" />
+                      )}
+                    </button>
+
+                    {groupByCategory ? (
+                      <button
+                        type="button"
+                        data-tip={`每类默认展示 ${perCategoryLimit} 条，点击切换`}
+                        aria-label={`每类默认展示 ${perCategoryLimit} 条`}
+                        onClick={() =>
+                          setPerCategoryLimit((prev) => (prev === 4 ? 8 : prev === 8 ? 12 : 4))
+                        }
+                        className="nm-tip inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)] px-2 text-xs font-medium text-[var(--nm-text-2)] font-mono-num transition-colors duration-[180ms] hover:text-[var(--nm-text)] md:hidden"
+                      >
+                        <SlidersHorizontal className="h-3 w-3 stroke-[1.5] text-[var(--nm-text-3)]" />
+                        <span>{perCategoryLimit}</span>
+                      </button>
+                    ) : null}
+
+                    {/* 桌面端完整分段切换 */}
+                    <div className="hidden h-8 items-center gap-0.5 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)] p-0.5 md:inline-flex">
                       <button
                         type="button"
                         data-tip="按分类排序展示"
@@ -1277,7 +1373,7 @@ export function UnifiedHomePage() {
                     </div>
 
                     {groupByCategory ? (
-                      <div className="inline-flex h-8 items-center gap-0.5 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)] p-0.5">
+                      <div className="hidden h-8 items-center gap-0.5 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)] p-0.5 md:inline-flex">
                         <span
                           data-tip="每个分类默认展示数量"
                           aria-label="每个分类默认展示数量"
@@ -1306,49 +1402,65 @@ export function UnifiedHomePage() {
                   </>
                 ) : null}
 
-                {/* 视图切换：卡片 / 图标墙 / 列表（纯图标 + 悬停解释） */}
+                {/* 视图切换：移动端单按钮切换宫格磁贴/列表；桌面端保留 卡片 / 图标墙 / 列表 */}
                 {selectedGroupId !== 'pinned' ? (
-                  <div className="inline-flex h-8 items-center gap-0.5 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)] p-0.5">
+                  <>
                     <button
                       type="button"
-                      data-tip="卡片视图"
-                      aria-label="卡片视图"
-                      onClick={() => setViewMode('card')}
-                      className={`nm-tip inline-flex h-full w-8 cursor-pointer items-center justify-center rounded-[6px] transition-colors duration-[180ms] ${
-                        viewMode === 'card'
-                          ? 'bg-[var(--nm-surface)] text-[var(--nm-text)]'
-                          : 'text-[var(--nm-text-3)] hover:text-[var(--nm-text)]'
-                      }`}
+                      data-tip={viewMode === 'list' ? '切换为宫格卡片视图' : '切换为列表视图'}
+                      aria-label={viewMode === 'list' ? '切换为宫格卡片视图' : '切换为列表视图'}
+                      onClick={() => setViewMode(viewMode === 'list' ? 'card' : 'list')}
+                      className="nm-tip inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)] text-[var(--nm-text-2)] transition-colors duration-[180ms] hover:text-[var(--nm-text)] md:hidden"
                     >
-                      <LayoutGrid className="h-3.5 w-3.5 stroke-[1.5]" />
+                      {viewMode === 'list' ? (
+                        <List className="h-3.5 w-3.5 stroke-[1.5]" />
+                      ) : (
+                        <LayoutGrid className="h-3.5 w-3.5 stroke-[1.5]" />
+                      )}
                     </button>
-                    <button
-                      type="button"
-                      data-tip="图标墙视图"
-                      aria-label="图标墙视图"
-                      onClick={() => setViewMode('compact')}
-                      className={`nm-tip inline-flex h-full w-8 cursor-pointer items-center justify-center rounded-[6px] transition-colors duration-[180ms] ${
-                        viewMode === 'compact'
-                          ? 'bg-[var(--nm-surface)] text-[var(--nm-text)]'
-                          : 'text-[var(--nm-text-3)] hover:text-[var(--nm-text)]'
-                      }`}
-                    >
-                      <Grid3x3 className="h-3.5 w-3.5 stroke-[1.5]" />
-                    </button>
-                    <button
-                      type="button"
-                      data-tip="列表视图"
-                      aria-label="列表视图"
-                      onClick={() => setViewMode('list')}
-                      className={`nm-tip inline-flex h-full w-8 cursor-pointer items-center justify-center rounded-[6px] transition-colors duration-[180ms] ${
-                        viewMode === 'list'
-                          ? 'bg-[var(--nm-surface)] text-[var(--nm-text)]'
-                          : 'text-[var(--nm-text-3)] hover:text-[var(--nm-text)]'
-                      }`}
-                    >
-                      <List className="h-3.5 w-3.5 stroke-[1.5]" />
-                    </button>
-                  </div>
+
+                    <div className="hidden h-8 items-center gap-0.5 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)] p-0.5 md:inline-flex">
+                      <button
+                        type="button"
+                        data-tip="卡片视图"
+                        aria-label="卡片视图"
+                        onClick={() => setViewMode('card')}
+                        className={`nm-tip inline-flex h-full w-8 cursor-pointer items-center justify-center rounded-[6px] transition-colors duration-[180ms] ${
+                          viewMode === 'card'
+                            ? 'bg-[var(--nm-surface)] text-[var(--nm-text)]'
+                            : 'text-[var(--nm-text-3)] hover:text-[var(--nm-text)]'
+                        }`}
+                      >
+                        <LayoutGrid className="h-3.5 w-3.5 stroke-[1.5]" />
+                      </button>
+                      <button
+                        type="button"
+                        data-tip="图标墙视图"
+                        aria-label="图标墙视图"
+                        onClick={() => setViewMode('compact')}
+                        className={`nm-tip inline-flex h-full w-8 cursor-pointer items-center justify-center rounded-[6px] transition-colors duration-[180ms] ${
+                          viewMode === 'compact'
+                            ? 'bg-[var(--nm-surface)] text-[var(--nm-text)]'
+                            : 'text-[var(--nm-text-3)] hover:text-[var(--nm-text)]'
+                        }`}
+                      >
+                        <Grid3x3 className="h-3.5 w-3.5 stroke-[1.5]" />
+                      </button>
+                      <button
+                        type="button"
+                        data-tip="列表视图"
+                        aria-label="列表视图"
+                        onClick={() => setViewMode('list')}
+                        className={`nm-tip inline-flex h-full w-8 cursor-pointer items-center justify-center rounded-[6px] transition-colors duration-[180ms] ${
+                          viewMode === 'list'
+                            ? 'bg-[var(--nm-surface)] text-[var(--nm-text)]'
+                            : 'text-[var(--nm-text-3)] hover:text-[var(--nm-text)]'
+                        }`}
+                      >
+                        <List className="h-3.5 w-3.5 stroke-[1.5]" />
+                      </button>
+                    </div>
+                  </>
                 ) : null}
 
                 <Button
@@ -1446,117 +1558,141 @@ export function UnifiedHomePage() {
               </div>
             ) : null}
 
-            {/* 首页主区域标签快捷筛选与新建入口 */}
+            {/* 首页主区域标签快捷筛选与新建入口（PC 与移动端统一默认最多两排，超出可展开） */}
             {showTagBar ? (
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--nm-border)] bg-[var(--nm-surface)] px-3 py-2">
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 pr-1 text-xs font-medium text-[var(--nm-text-3)]">
-                    <Tag className="h-3.5 w-3.5 stroke-[1.5]" />
-                    <span>标签</span>
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={() => setSelectedTag(null)}
-                    className={`inline-flex h-6 cursor-pointer items-center rounded-md px-2 text-xs font-medium transition-colors duration-[180ms] ${
-                      selectedTag === null
-                        ? 'bg-[var(--nm-accent-soft)] text-[var(--nm-accent-ink)]'
-                        : 'bg-[var(--nm-raised)] text-[var(--nm-text-2)] hover:text-[var(--nm-text)]'
+              <div className="mb-4 rounded-xl border border-[var(--nm-border)] bg-[var(--nm-surface)] px-3 py-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div
+                    ref={tagBarListRef}
+                    className={`flex min-w-0 flex-1 flex-wrap items-center gap-1.5 ${
+                      !tagBarExpanded ? 'max-h-[54px] overflow-hidden' : ''
                     }`}
                   >
-                    全部
-                  </button>
-
-                  {scopedTags.length > 0 ? (
-                    scopedTags.map((t) => {
-                      const isSelected = selectedTag === t.name;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => setSelectedTag(isSelected ? null : t.name)}
-                          className={`inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs transition-colors duration-[180ms] ${
-                            isSelected
-                              ? 'border-[var(--nm-accent)]/40 bg-[var(--nm-accent-soft)] font-medium text-[var(--nm-accent-ink)]'
-                              : 'border-transparent bg-[var(--nm-raised)]/80 text-[var(--nm-text-2)] hover:border-[var(--nm-border-strong)] hover:text-[var(--nm-text)]'
-                          }`}
-                        >
-                          <span>#{t.name}</span>
-                          <span className="text-[10px] opacity-65 font-mono-num">{t.count}</span>
-                        </button>
-                      );
-                    })
-                  ) : (
-                    <span className="text-xs text-[var(--nm-text-3)]">
-                      {selectedGroupId === 'all'
-                        ? '暂无标签，可在右侧快速新建或在编辑书签时添加'
-                        : '当前分类下的书签暂无标签'}
+                    <span className="inline-flex h-6 items-center gap-1 pr-1 text-xs font-medium text-[var(--nm-text-3)]">
+                      <Tag className="h-3.5 w-3.5 stroke-[1.5]" />
+                      <span>标签</span>
                     </span>
-                  )}
-                </div>
 
-                {effectiveOwnerView ? (
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {creatingTagInline ? (
-                      <form
-                        className="flex items-center gap-1.5"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const clean = newTagDraft.trim().replace(/^#/, '');
-                          if (clean) createTagMutation.mutate(clean);
-                        }}
-                      >
-                        <input
-                          type="text"
-                          value={newTagDraft}
-                          onChange={(e) => setNewTagDraft(e.target.value)}
-                          placeholder="输入标签名回车"
-                          className="h-7 w-32 rounded-md border border-[var(--nm-border-strong)] bg-[var(--nm-raised)] px-2 text-xs text-[var(--nm-text)] outline-none focus:border-[var(--nm-accent)]"
-                        />
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTag(null)}
+                      className={`inline-flex h-6 cursor-pointer items-center rounded-md px-2 text-xs font-medium transition-colors duration-[180ms] ${
+                        selectedTag === null
+                          ? 'bg-[var(--nm-accent-soft)] text-[var(--nm-accent-ink)]'
+                          : 'bg-[var(--nm-raised)] text-[var(--nm-text-2)] hover:text-[var(--nm-text)]'
+                      }`}
+                    >
+                      全部
+                    </button>
+
+                    {scopedTags.length > 0 ? (
+                      scopedTags.map((t) => {
+                        const isSelected = selectedTag === t.name;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setSelectedTag(isSelected ? null : t.name)}
+                            className={`inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border px-2 text-xs transition-colors duration-[180ms] ${
+                              isSelected
+                                ? 'border-[var(--nm-accent)]/40 bg-[var(--nm-accent-soft)] font-medium text-[var(--nm-accent-ink)]'
+                                : 'border-transparent bg-[var(--nm-raised)]/80 text-[var(--nm-text-2)] hover:border-[var(--nm-border-strong)] hover:text-[var(--nm-text)]'
+                            }`}
+                          >
+                            <span>#{t.name}</span>
+                            <span className="text-[10px] opacity-65 font-mono-num">{t.count}</span>
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <span className="text-xs text-[var(--nm-text-3)]">
+                        {selectedGroupId === 'all'
+                          ? '暂无标签，可在右侧快速新建或在编辑书签时添加'
+                          : '当前分类下的书签暂无标签'}
+                      </span>
+                    )}
+                  </div>
+
+                  {effectiveOwnerView ? (
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {creatingTagInline ? (
+                        <form
+                          className="flex items-center gap-1.5"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const clean = newTagDraft.trim().replace(/^#/, '');
+                            if (clean) createTagMutation.mutate(clean);
+                          }}
+                        >
+                          <input
+                            type="text"
+                            value={newTagDraft}
+                            onChange={(e) => setNewTagDraft(e.target.value)}
+                            placeholder="输入标签名回车"
+                            className="h-7 w-28 rounded-md border border-[var(--nm-border-strong)] bg-[var(--nm-raised)] px-2 text-xs text-[var(--nm-text)] outline-none focus:border-[var(--nm-accent)] sm:w-32"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!newTagDraft.trim() || createTagMutation.isPending}
+                            data-tip="确认新建标签"
+                            aria-label="确认新建标签"
+                            className="nm-tip inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] disabled:opacity-50"
+                          >
+                            <Plus className="h-3.5 w-3.5 stroke-[1.5]" />
+                          </button>
+                          <button
+                            type="button"
+                            data-tip="取消"
+                            aria-label="取消"
+                            onClick={() => {
+                              setCreatingTagInline(false);
+                              setNewTagDraft('');
+                            }}
+                            className="nm-tip inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-[var(--nm-border)] bg-[var(--nm-raised)] text-[var(--nm-text-2)] hover:text-[var(--nm-text)]"
+                          >
+                            <X className="h-3.5 w-3.5 stroke-[1.5]" />
+                          </button>
+                        </form>
+                      ) : (
                         <button
-                          type="submit"
-                          disabled={!newTagDraft.trim() || createTagMutation.isPending}
-                          data-tip="确认新建标签"
-                          aria-label="确认新建标签"
-                          className="nm-tip inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md bg-[var(--nm-cta-bg)] text-[var(--nm-cta-text)] disabled:opacity-50"
+                          type="button"
+                          data-tip="快速新建标签"
+                          aria-label="快速新建标签"
+                          onClick={() => setCreatingTagInline(true)}
+                          className="nm-tip inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-[var(--nm-border)] bg-[var(--nm-raised)] text-[var(--nm-text-2)] transition-colors duration-[180ms] hover:border-[var(--nm-border-strong)] hover:text-[var(--nm-text)]"
                         >
                           <Plus className="h-3.5 w-3.5 stroke-[1.5]" />
                         </button>
-                        <button
-                          type="button"
-                          data-tip="取消"
-                          aria-label="取消"
-                          onClick={() => {
-                            setCreatingTagInline(false);
-                            setNewTagDraft('');
-                          }}
-                          className="nm-tip inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-[var(--nm-border)] bg-[var(--nm-raised)] text-[var(--nm-text-2)] hover:text-[var(--nm-text)]"
-                        >
-                          <X className="h-3.5 w-3.5 stroke-[1.5]" />
-                        </button>
-                      </form>
-                    ) : (
-                      <button
-                        type="button"
-                        data-tip="快速新建标签"
-                        aria-label="快速新建标签"
-                        onClick={() => setCreatingTagInline(true)}
-                        className="nm-tip inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-[var(--nm-border)] bg-[var(--nm-raised)] text-[var(--nm-text-2)] transition-colors duration-[180ms] hover:border-[var(--nm-border-strong)] hover:text-[var(--nm-text)]"
-                      >
-                        <Plus className="h-3.5 w-3.5 stroke-[1.5]" />
-                      </button>
-                    )}
+                      )}
 
-                    <Link
-                      to="/admin?tab=tags"
-                      data-tip="管理全部标签"
-                      data-tip-align="end"
-                      aria-label="管理全部标签"
-                      className="nm-tip inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--nm-border)] bg-[var(--nm-raised)] text-[var(--nm-text-2)] transition-colors duration-[180ms] hover:border-[var(--nm-border-strong)] hover:text-[var(--nm-text)]"
-                    >
-                      <Tags className="h-3.5 w-3.5 stroke-[1.5]" />
-                    </Link>
-                  </div>
+                      <Link
+                        to="/admin?tab=tags"
+                        data-tip="管理全部标签"
+                        data-tip-align="end"
+                        aria-label="管理全部标签"
+                        className="nm-tip inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--nm-border)] bg-[var(--nm-raised)] text-[var(--nm-text-2)] transition-colors duration-[180ms] hover:border-[var(--nm-border-strong)] hover:text-[var(--nm-text)]"
+                      >
+                        <Tags className="h-3.5 w-3.5 stroke-[1.5]" />
+                      </Link>
+                    </div>
+                  ) : null}
+                </div>
+
+                {tagBarHasOverflow || tagBarExpanded ? (
+                  <button
+                    type="button"
+                    onClick={() => setTagBarExpanded((v) => !v)}
+                    className="mt-2 flex w-full cursor-pointer items-center justify-center gap-1 border-t border-[var(--nm-border)]/70 pt-1.5 text-[11px] font-medium text-[var(--nm-text-3)] transition-colors hover:text-[var(--nm-text)]"
+                  >
+                    <span>
+                      {tagBarExpanded ? '收起标签' : `展开全部标签 (${scopedTags.length})`}
+                    </span>
+                    {tagBarExpanded ? (
+                      <ChevronUp className="h-3.5 w-3.5 stroke-[1.5]" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5 stroke-[1.5]" />
+                    )}
+                  </button>
                 ) : null}
               </div>
             ) : null}
@@ -1577,8 +1713,8 @@ export function UnifiedHomePage() {
 
                   return (
                     <div key={section.id} className="space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--nm-border)] pb-2">
-                        <div className="flex min-w-0 items-center gap-2">
+                      <div className="flex items-center justify-between gap-2 border-b border-[var(--nm-border)] pb-2">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
                           <span className="text-[var(--nm-text-3)]">
                             {section.groupId === null ? (
                               <Inbox className="h-3.5 w-3.5 stroke-[1.5]" />
@@ -1687,8 +1823,8 @@ export function UnifiedHomePage() {
                               viewMode === 'list'
                                 ? 'flex flex-col gap-2'
                                 : viewMode === 'compact'
-                                  ? 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6'
-                                  : 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+                                  ? 'grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-4 xl:grid-cols-6'
+                                  : 'grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-2 md:gap-3 lg:grid-cols-3 xl:grid-cols-4'
                             }
                           >
                             {visibleItems.map((bm, idx) => (
@@ -1697,6 +1833,7 @@ export function UnifiedHomePage() {
                                 item={bm}
                                 index={idx}
                                 viewMode={viewMode}
+                                layout={useMobileTileLayout ? 'pinned-tile' : 'default'}
                                 activeRoute={activeRoute}
                                 isOwnerView={effectiveOwnerView}
                                 sortable={effectiveOwnerView}
@@ -1762,8 +1899,8 @@ export function UnifiedHomePage() {
                         : viewMode === 'list'
                           ? 'flex flex-col gap-2'
                           : viewMode === 'compact'
-                            ? 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6'
-                            : 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+                            ? 'grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-4 xl:grid-cols-6'
+                            : 'grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-2 md:gap-3 lg:grid-cols-3 xl:grid-cols-4'
                     }
                   >
                     {filteredBookmarks.map((bm, idx) => (
@@ -1772,7 +1909,11 @@ export function UnifiedHomePage() {
                         item={bm}
                         index={idx}
                         viewMode={viewMode}
-                        layout={selectedGroupId === 'pinned' ? 'pinned-tile' : 'default'}
+                        layout={
+                          selectedGroupId === 'pinned' || useMobileTileLayout
+                            ? 'pinned-tile'
+                            : 'default'
+                        }
                         activeRoute={activeRoute}
                         isOwnerView={effectiveOwnerView}
                         sortable={effectiveOwnerView}
@@ -1803,8 +1944,8 @@ export function UnifiedHomePage() {
           </section>
         </main>
 
-        {/* 右侧画布固定底部栏：仅读取后台版权文案与 ICP/备案号 */}
-        <footer className="nm-topbar sticky bottom-14 z-20 mt-auto border-b-0 border-t border-[var(--nm-border)] lg:bottom-0">
+        {/* 右侧画布固定底部栏：仅桌面端展示，移动端不显示以释放可视空间 */}
+        <footer className="nm-topbar sticky bottom-0 z-20 mt-auto hidden border-b-0 border-t border-[var(--nm-border)] lg:block">
           <div className="mx-auto flex min-h-10 w-full max-w-[1440px] flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-4 py-2 text-xs text-[var(--nm-text-3)] lg:px-6">
             <span>
               {siteConfig?.footerText?.trim() || `© ${new Date().getFullYear()} ${siteTitle}`}
@@ -2004,4 +2145,21 @@ function SidebarButton({
       </span>
     </button>
   );
+}
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia(query).matches : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mql = window.matchMedia(query);
+    const onChange = (event: MediaQueryListEvent) => setMatches(event.matches);
+    setMatches(mql.matches);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, [query]);
+
+  return matches;
 }
