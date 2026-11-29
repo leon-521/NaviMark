@@ -841,7 +841,7 @@ function readLocalAppVersion(): string {
       // try next
     }
   }
-  return '0.1.2';
+  return '0.1.3';
 }
 
 function compareSemver(remote: string, local: string): number {
