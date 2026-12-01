@@ -484,6 +484,13 @@ function NewTabApp() {
     settings.themePreference,
     siteConfig?.defaultTheme,
   );
+  const siteTitle = siteConfig?.siteName?.trim() || 'NaviMark';
+  const siteBrandGlyph = Array.from(siteTitle)[0]?.toUpperCase() || 'N';
+
+  useEffect(() => {
+    const subtitle = siteConfig?.siteSubtitle?.trim();
+    document.title = subtitle ? `${siteTitle} — ${subtitle}` : `${siteTitle} 启动台`;
+  }, [siteTitle, siteConfig?.siteSubtitle]);
 
   const selectTheme = async (pref: ThemeMode | 'follow_site') => {
     const next = { ...settings, themePreference: pref };
@@ -716,22 +723,20 @@ function NewTabApp() {
             href={settings.serverUrl}
             className="inline-flex h-7 items-center rounded-md bg-[var(--nm-cta-bg)] px-3 text-xs font-medium text-[var(--nm-cta-text)]"
           >
-            前往 NaviMark 导航站
+            前往 {siteTitle} 导航站
           </a>
         </div>
       </div>
     );
   }
 
-  const siteTitle = siteConfig?.siteName ?? 'NaviMark';
-
   const sidebarBody = (
     <div className="flex h-full flex-col">
       <div className="shrink-0 space-y-4 pb-3">
-        <div className="flex items-center justify-between px-2">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--nm-cta-bg)] text-xs font-semibold text-[var(--nm-cta-text)] font-mono-num">
-              N
+        <div className="flex items-center justify-between gap-2 px-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--nm-cta-bg)] text-xs font-semibold text-[var(--nm-cta-text)] font-mono-num">
+              {siteBrandGlyph}
             </span>
             <span className="truncate text-[15px] font-semibold tracking-tight text-[var(--nm-text)]">
               {siteTitle}
@@ -935,10 +940,10 @@ function NewTabApp() {
       <div className="mt-3 flex shrink-0 items-center justify-around gap-1.5 border-t border-[var(--nm-border)] pt-3">
         <a
           href={settings.serverUrl}
-          data-tip="打开 NaviMark 主站"
+          data-tip={`打开 ${siteTitle} 主站`}
           data-tip-pos="top"
           data-tip-align="start"
-          aria-label="打开 NaviMark 主站"
+          aria-label={`打开 ${siteTitle} 主站`}
           className="nm-tip flex h-8 flex-1 items-center justify-center rounded-lg text-[var(--nm-text-2)] transition-colors hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)]"
         >
           <ExternalLink className="h-4 w-4 stroke-[1.5]" />
@@ -1021,7 +1026,7 @@ function NewTabApp() {
                       ? '向书签库提问（回车由 AI 生成带直达引用的回答）...'
                       : '瞬时搜索书签、域名或标签...（地址栏输入 nm 亦可检索）'
                   }
-                  className="w-full bg-transparent text-xs text-[var(--nm-text)] placeholder:text-[var(--nm-text-3)] focus:outline-none"
+                  className="min-w-0 flex-1 bg-transparent text-xs text-[var(--nm-text)] placeholder:text-[var(--nm-text-3)] focus:outline-none"
                 />
                 {aiConfigured ? (
                   <button
@@ -1231,7 +1236,7 @@ function NewTabApp() {
 
           {!settings.apiToken && bookmarks.length === 0 ? (
             <div className="nm-panel flex flex-col items-center gap-3 rounded-xl p-10 text-center text-xs text-[var(--nm-text-2)]">
-              <p>尚未连接 NaviMark 服务端，配置后将自动同步你的全部分类目录、书签与界面主题。</p>
+              <p>尚未连接 {siteTitle} 服务端，配置后将自动同步你的全部分类目录、书签与界面主题。</p>
               <Button variant="primary" size="sm" onClick={() => browser.runtime.openOptionsPage()}>
                 前往配置服务端连接
               </Button>

@@ -220,6 +220,12 @@ export function UnifiedHomePage() {
   }, [siteConfig?.defaultTheme, applySiteDefaultTheme]);
 
   useEffect(() => {
+    const name = siteConfig?.siteName?.trim() || 'NaviMark';
+    const sub = siteConfig?.siteSubtitle?.trim();
+    document.title = sub ? `${name} — ${sub}` : name;
+  }, [siteConfig?.siteName, siteConfig?.siteSubtitle]);
+
+  useEffect(() => {
     if (!appearance) return;
     if (appearance.accentColor && appearance.accentColor.toLowerCase() !== '#e06236') {
       document.documentElement.style.setProperty('--nm-accent', appearance.accentColor);
@@ -604,7 +610,8 @@ export function UnifiedHomePage() {
     }).catch(() => {});
   };
 
-  const siteTitle = publicBootstrapQuery.data?.site.siteName ?? 'NaviMark';
+  const siteTitle = siteConfig?.siteName?.trim() || 'NaviMark';
+  const siteBrandGlyph = siteTitle.slice(0, 1).toUpperCase() || 'N';
   const useMobileTileLayout = isMobileViewport && viewMode !== 'list';
 
   const sidebarContent = (
@@ -612,11 +619,11 @@ export function UnifiedHomePage() {
       {/* 顶部固定区：品牌 LOGO + 快速添加书签 */}
       <div className="shrink-0 space-y-4 pb-4">
         <div className="flex items-center justify-between px-2">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--nm-cta-bg)] text-xs font-semibold text-[var(--nm-cta-text)] font-mono-num">
-              N
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--nm-cta-bg)] text-xs font-semibold text-[var(--nm-cta-text)] font-mono-num">
+              {siteBrandGlyph}
             </span>
-            <span className="text-[15px] font-semibold tracking-tight text-[var(--nm-text)]">
+            <span className="truncate text-[15px] font-semibold tracking-tight text-[var(--nm-text)]">
               {siteTitle}
             </span>
           </div>
@@ -1812,7 +1819,7 @@ export function UnifiedHomePage() {
       {/* 浏览器扩展安装与下载地址指引弹窗（当后台尚未配置外链下载地址时展示） */}
       <Dialog open={extGuideOpen} onOpenChange={setExtGuideOpen}>
         <DialogContent
-          title="NaviMark 浏览器扩展（Chrome / Edge MV3）"
+          title={`${siteTitle} 浏览器扩展（Chrome / Edge MV3）`}
           description="支持一键收藏当前网页、AI 自动补全、全窗口多标签页一键收纳与双向增量同步"
         >
           <div className="space-y-3 text-xs text-[var(--nm-text-2)]">

@@ -45,6 +45,8 @@ export function SiteSettingsPanel() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['admin-settings'] }),
         queryClient.invalidateQueries({ queryKey: ['public-bootstrap'] }),
+        queryClient.invalidateQueries({ queryKey: ['workspace-bootstrap'] }),
+        queryClient.invalidateQueries({ queryKey: ['setup-status'] }),
       ]);
     },
   });

@@ -19,6 +19,7 @@ function OptionsApp() {
   const [form, setForm] = useState<ExtensionConnectionSettings>(DEFAULT_EXT_SETTINGS);
   const [savedServerUrl, setSavedServerUrl] = useState('');
   const [siteDefaultTheme, setSiteDefaultTheme] = useState<ThemeMode>('dark');
+  const [siteName, setSiteName] = useState('NaviMark');
   const [saved, setSaved] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
@@ -31,7 +32,10 @@ function OptionsApp() {
         setForm(extSettings);
         setSavedServerUrl(extSettings.serverUrl);
         const siteTheme = siteCfg?.defaultTheme ?? 'dark';
+        const resolvedSiteName = siteCfg?.siteName?.trim() || 'NaviMark';
         setSiteDefaultTheme(siteTheme);
+        setSiteName(resolvedSiteName);
+        document.title = `${resolvedSiteName} 扩展连接与同步配置`;
         applyDocumentTheme(resolveCanvasTheme(extSettings.themePreference, siteTheme));
         setBreaker(cb);
       },
@@ -149,7 +153,7 @@ function OptionsApp() {
     <div className="nm-panel mx-auto max-w-lg space-y-5 rounded-2xl p-6">
       <div className="flex items-center justify-between">
         <h1 className="text-sm font-semibold text-[var(--nm-text)]">
-          NaviMark 扩展连接、同步与内网探针设置
+          {siteName} 扩展连接、同步与内网探针设置
         </h1>
         <Badge active>MV3</Badge>
       </div>

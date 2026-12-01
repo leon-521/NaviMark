@@ -17,11 +17,13 @@ import {
 } from '@navimark/shared';
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { env } from '../config/env.js';
 import { db } from '../db/index.js';
 import { bookmarkTags, bookmarks, groups, tags } from '../db/schema.js';
 import { type AppVariables, requireOwnerMiddleware } from '../middleware/auth.js';
 import { hashPassword } from '../services/crypto.service.js';
 import { removeBookmarkFts, upsertBookmarkFts } from '../services/fts.service.js';
+import { fetchFaviconForUrl } from '../services/metadata-fetcher.service.js';
 
 export const workspaceRoutes = new Hono<{ Variables: AppVariables }>();
 workspaceRoutes.use('*', requireOwnerMiddleware);
@@ -491,6 +493,42 @@ workspaceRoutes.post('/bookmarks', async (c) => {
     syncBookmarkTagNames(id, input.tagNames);
   }
   upsertBookmarkFts(id);
+
+  // 非阻断后台本地化抓取图标：当创建时仍为首字徽章或外部图片链接时，自动优先直连本地化并带多源兜底
+  const primaryUrl = input.urlWan ?? input.urlLan;
+  const needsBackgroundFavicon =
+    env.nodeEnv !== 'test' &&
+    Boolean(primaryUrl) &&
+    (input.iconType === 'letter' ||
+      (input.iconType === 'fetched' &&
+        Boolean(input.iconValue && /^https?:\/\//i.test(input.iconValue))));
+  if (needsBackgroundFavicon && primaryUrl) {
+    void fetchFaviconForUrl(primaryUrl)
+      .then((localIcon) => {
+        if (!localIcon) return;
+        const latest = db
+          .select({
+            iconType: bookmarks.iconType,
+            iconValue: bookmarks.iconValue,
+            deletedAt: bookmarks.deletedAt,
+          })
+          .from(bookmarks)
+          .where(eq(bookmarks.id, id))
+          .get();
+        if (!latest || latest.deletedAt) return;
+        if (latest.iconType === 'upload' || latest.iconType === 'iconify') return;
+        if (latest.iconType === 'fetched' && latest.iconValue?.startsWith('/assets/')) return;
+        db.update(bookmarks)
+          .set({
+            iconType: 'fetched',
+            iconValue: localIcon,
+            updatedAt: new Date().toISOString(),
+          })
+          .where(eq(bookmarks.id, id))
+          .run();
+      })
+      .catch(() => {});
+  }
 
   const created = db.select().from(bookmarks).where(eq(bookmarks.id, id)).get()!;
   const tagMap = loadTagMapForBookmarks([id]);

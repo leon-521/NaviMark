@@ -320,18 +320,35 @@ export function HomeRightRail({
 }
 
 function MiniFavicon({ item }: { item: BookmarkCardItem }) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const imgSrc =
+    (item.iconType === 'fetched' || item.iconType === 'upload') && item.iconValue
+      ? item.iconValue
+      : null;
+  const showImage = Boolean(imgSrc && failedSrc !== imgSrc);
+  const fallbackLetter = (
+    item.iconType === 'letter' && item.iconValue ? item.iconValue : item.title
+  )
+    .trim()
+    .slice(0, 1)
+    .toUpperCase();
+
   return (
     <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)] text-[var(--nm-text-2)]">
-      {(item.iconType === 'fetched' || item.iconType === 'upload') && item.iconValue ? (
+      {showImage && imgSrc ? (
         <span className="nm-icon-mask flex h-5 w-5 items-center justify-center rounded-[5px] bg-[var(--nm-surface)]">
-          <img src={item.iconValue} alt="" loading="lazy" className="h-full w-full object-cover" />
+          <img
+            src={imgSrc}
+            alt=""
+            loading="lazy"
+            onError={() => setFailedSrc(imgSrc)}
+            className="h-full w-full object-cover"
+          />
         </span>
       ) : item.iconType === 'iconify' && item.iconValue ? (
         <Icon icon={item.iconValue} className="h-3.5 w-3.5" />
-      ) : item.iconValue ? (
-        <span className="text-[11px] font-medium font-mono-num">
-          {item.iconValue.slice(0, 1).toUpperCase()}
-        </span>
+      ) : fallbackLetter ? (
+        <span className="text-[11px] font-medium font-mono-num">{fallbackLetter}</span>
       ) : (
         <Globe className="h-3.5 w-3.5 stroke-[1.5]" />
       )}

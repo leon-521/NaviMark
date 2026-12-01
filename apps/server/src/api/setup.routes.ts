@@ -7,6 +7,7 @@ import { bookmarks, groups, systemSettings, users } from '../db/schema.js';
 import type { AppVariables } from '../middleware/auth.js';
 import { rateLimitMiddleware } from '../middleware/security.js';
 import { hashPassword } from '../services/crypto.service.js';
+import { readPublicSiteConfig } from './public.routes.js';
 
 export const setupRoutes = new Hono<{ Variables: AppVariables }>();
 
@@ -16,10 +17,13 @@ function isInitialized(): boolean {
 }
 
 setupRoutes.get('/status', (c) => {
+  const site = readPublicSiteConfig();
   return c.json({
     ok: true,
     data: {
       initialized: isInitialized(),
+      siteName: site.siteName,
+      siteSubtitle: site.siteSubtitle,
     },
   });
 });

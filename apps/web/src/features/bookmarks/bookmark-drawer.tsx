@@ -54,6 +54,7 @@ export function BookmarkDrawer({
   const [groupId, setGroupId] = useState<string>('');
   const [iconType, setIconType] = useState<IconType>('letter');
   const [iconValue, setIconValue] = useState('');
+  const [failedIconSrc, setFailedIconSrc] = useState<string | null>(null);
   const [visibility, setVisibility] = useState<BookmarkVisibility>('inherit');
   const [isPinned, setIsPinned] = useState(false);
   const [sortOrder, setSortOrder] = useState('0');
@@ -104,16 +105,50 @@ export function BookmarkDrawer({
   }, [open, editingBookmark, defaultGroupId]);
 
   const orderedGroups = useMemo(() => {
-    const tops = groups.filter((g) => g.parentId === null);
+    const sorted = [...groups].sort(
+      (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name),
+    );
+    const tops = sorted.filter((g) => g.parentId === null);
+    const consumed = new Set<string>();
     const result: Array<{ id: string; label: string }> = [];
     for (const top of tops) {
+      consumed.add(top.id);
       result.push({ id: top.id, label: top.name });
-      for (const child of groups.filter((g) => g.parentId === top.id)) {
+      for (const child of sorted.filter((g) => g.parentId === top.id)) {
+        consumed.add(child.id);
         result.push({ id: child.id, label: `└ ${child.name}` });
+      }
+    }
+    for (const g of sorted) {
+      if (!consumed.has(g.id)) {
+        result.push({ id: g.id, label: g.name });
       }
     }
     return result;
   }, [groups]);
+
+  const matchGroupBySuggestion = (suggestedName?: string | null): PrivateGroupDTO | undefined => {
+    const raw = suggestedName?.trim();
+    if (!raw) return undefined;
+    const norm = (s: string) => s.trim().replace(/\s+/g, '').toLowerCase();
+    const targetNorm = norm(raw);
+    const exact = groups.find((g) => norm(g.name) === targetNorm);
+    if (exact) return exact;
+    const segments = raw
+      .split(/[/>｜|·\-—]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (let i = segments.length - 1; i >= 0; i -= 1) {
+      const segNorm = norm(segments[i] ?? '');
+      if (!segNorm) continue;
+      const bySeg = groups.find((g) => norm(g.name) === segNorm);
+      if (bySeg) return bySeg;
+    }
+    return groups.find((g) => {
+      const gn = norm(g.name);
+      return gn.includes(targetNorm) || targetNorm.includes(gn);
+    });
+  };
 
   const fetchMetaMutation = useMutation({
     mutationFn: (targetUrl: string) =>
@@ -163,9 +198,7 @@ export function BookmarkDrawer({
       if (res.suggestedTags.length > 0) {
         setTagNames((prev) => [...new Set([...prev, ...res.suggestedTags])]);
       }
-      const matchedGrp = groups.find(
-        (g) => g.name.toLowerCase() === res.suggestedGroup.toLowerCase(),
-      );
+      const matchedGrp = matchGroupBySuggestion(res.suggestedGroup);
       if (matchedGrp) setGroupId(matchedGrp.id);
     },
   });
@@ -439,11 +472,20 @@ export function BookmarkDrawer({
             ) : (
               <div className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--nm-border)] bg-[var(--nm-surface)] text-xs font-mono-num">
-                  {(iconType === 'fetched' || iconType === 'upload') && iconValue ? (
-                    <img src={iconValue} alt="" className="h-4 w-4 object-contain" />
+                  {(iconType === 'fetched' || iconType === 'upload') &&
+                  iconValue &&
+                  failedIconSrc !== iconValue ? (
+                    <img
+                      src={iconValue}
+                      alt=""
+                      onError={() => setFailedIconSrc(iconValue)}
+                      className="h-4 w-4 object-contain"
+                    />
                   ) : (
-                    iconValue.slice(0, 1).toUpperCase() ||
-                    title.slice(0, 1).toUpperCase() || <Globe className="h-4 w-4 stroke-[1.5]" />
+                    (iconType === 'letter' ? iconValue : title).trim().slice(0, 1).toUpperCase() ||
+                    title.trim().slice(0, 1).toUpperCase() || (
+                      <Globe className="h-4 w-4 stroke-[1.5]" />
+                    )
                   )}
                 </span>
                 <Input

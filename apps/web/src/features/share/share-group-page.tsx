@@ -28,6 +28,15 @@ export function ShareGroupPage() {
   const [password, setPassword] = useState('');
   const isMobileViewport = useMediaQuery('(max-width: 767px)');
 
+  const setupQuery = useQuery({
+    queryKey: ['setup-status'],
+    queryFn: () =>
+      apiRequest<{ initialized: boolean; siteName?: string; siteSubtitle?: string }>(
+        '/api/v1/setup/status',
+      ),
+    staleTime: 60_000,
+  });
+
   const shareQuery = useQuery({
     queryKey: ['public-share', token],
     queryFn: () =>
@@ -37,6 +46,13 @@ export function ShareGroupPage() {
     enabled: Boolean(token),
     retry: false,
   });
+
+  const siteTitle = setupQuery.data?.siteName?.trim() || 'NaviMark';
+
+  useEffect(() => {
+    const grpName = shareQuery.data?.group.name;
+    document.title = grpName ? `${grpName} — ${siteTitle}` : `专题分享 — ${siteTitle}`;
+  }, [shareQuery.data?.group.name, siteTitle]);
 
   const verifyMutation = useMutation({
     mutationFn: () =>

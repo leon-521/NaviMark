@@ -121,6 +121,22 @@ export function AdminConsolePage() {
       ),
   });
 
+  const adminSettingsQuery = useQuery({
+    queryKey: ['admin-settings'],
+    queryFn: () =>
+      apiRequest<{ site: { siteName?: string; siteSubtitle?: string } }>('/api/v1/ops/settings'),
+    enabled: Boolean(authQuery.data?.authenticated),
+    staleTime: 60_000,
+  });
+
+  const siteTitle = adminSettingsQuery.data?.site?.siteName?.trim() || 'NaviMark';
+  const siteBrandGlyph = siteTitle.slice(0, 1).toUpperCase() || 'N';
+  const activeNavMeta = [...CONTENT_NAV, ...SYSTEM_NAV].find((n) => n.id === activeTab);
+
+  useEffect(() => {
+    document.title = `${activeNavMeta?.label ?? '管理控制台'} — ${siteTitle}`;
+  }, [activeNavMeta?.label, siteTitle]);
+
   const logoutMutation = useMutation({
     mutationFn: () => apiRequest('/api/v1/auth/logout', { method: 'POST' }),
     onSuccess: async () => {
@@ -142,19 +158,17 @@ export function AdminConsolePage() {
     return <Navigate to="/login" replace />;
   }
 
-  const activeNavMeta = [...CONTENT_NAV, ...SYSTEM_NAV].find((n) => n.id === activeTab);
-
   // 与首页完全一致的左侧栏布局、品牌头部、行样式与底部操作区
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between">
       <div className="space-y-5 overflow-y-auto pr-1">
-        <div className="flex items-center justify-between px-2">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--nm-cta-bg)] text-xs font-semibold text-[var(--nm-cta-text)] font-mono-num">
-              N
+        <div className="flex items-center justify-between gap-2 px-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--nm-cta-bg)] text-xs font-semibold text-[var(--nm-cta-text)] font-mono-num">
+              {siteBrandGlyph}
             </span>
-            <span className="text-[15px] font-semibold tracking-tight text-[var(--nm-text)]">
-              NaviMark
+            <span className="truncate text-[15px] font-semibold tracking-tight text-[var(--nm-text)]">
+              {siteTitle}
             </span>
           </div>
           <Badge active>ADMIN</Badge>

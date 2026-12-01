@@ -551,12 +551,13 @@ export async function enrichBookmarkMetadataWithAi(
   const { object } = await generateObject({
     model: provider(config.chatModel),
     schema: AiEnrichMetadataOutputSchema,
+    abortSignal: AbortSignal.timeout(25_000),
     prompt: [
       '你是 NaviMark 书签元数据清洗与补全专家。请完成：',
       '1) cleanedTitle：去除网页标题中冗余后缀（如 "- 哔哩哔哩"、"| Home"、" - Official Docs"），保留简洁清晰的核心名称（尽量不超过 24 字）。',
       '2) description：输出 30~70 字精炼中文简介，突出核心用途。',
       '3) suggestedIconify：推荐 1 个最贴切的 lucide 图标名，格式必须为 lucide:<name>（如 lucide:code-2、lucide:database、lucide:server、lucide:book-open、lucide:palette、lucide:film、lucide:terminal、lucide:cloud、lucide:shield、lucide:sparkles、lucide:globe）。',
-      '4) suggestedGroup：优先从已有分组中选择最贴切的一个，无合适时可给出精炼新分组名。',
+      '4) suggestedGroup：必须优先从下方「已有分组」列表中原样选择一个最贴切的分组名（不要改写、不要加前缀符号）；仅当所有已有分组都完全不相关时，才给出 1 个精炼新分组名。',
       '5) suggestedTags：推荐 2~4 个简洁中文或英文标签。',
       `已有分组: ${input.existingGroups.join(', ') || '开发效率'}`,
       `已有标签: ${input.existingTags.slice(0, 40).join(', ') || '无'}`,

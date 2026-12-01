@@ -2,7 +2,7 @@ import type { ImportPreviewResult, SiteAccessMode } from '@navimark/shared';
 import { Badge, Button, Input } from '@navimark/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, CheckCircle2, ShieldCheck, Upload } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { apiRequest } from '../../lib/api-client.js';
 
@@ -16,6 +16,10 @@ export function SetupWizardPage() {
   const [siteName, setSiteName] = useState('NaviMark');
   const [siteSubtitle, setSiteSubtitle] = useState('精密书签启动台与自托管导航');
   const [accessMode, setAccessMode] = useState<SiteAccessMode>('dual');
+
+  useEffect(() => {
+    document.title = `初始化向导 — ${siteName.trim() || 'NaviMark'}`;
+  }, [siteName]);
 
   // Step 3 可选导入浏览器书签
   const [importContent, setImportContent] = useState('');

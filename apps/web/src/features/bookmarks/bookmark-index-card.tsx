@@ -583,6 +583,7 @@ function IconSocket({
   item: BookmarkCardItem;
   size?: 'sm' | 'md' | 'lg';
 }) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const boxClass =
     size === 'lg'
       ? 'h-10 w-10 rounded-[11px] sm:h-11 sm:w-11 sm:rounded-[12px]'
@@ -602,22 +603,38 @@ function IconSocket({
   const letterClass =
     size === 'lg' ? 'text-sm sm:text-base' : size === 'sm' ? 'text-xs' : 'text-sm';
 
+  const imgSrc =
+    (item.iconType === 'fetched' || item.iconType === 'upload') && item.iconValue
+      ? item.iconValue
+      : null;
+  const showImage = Boolean(imgSrc && failedSrc !== imgSrc);
+  const fallbackLetter = (
+    item.iconType === 'letter' && item.iconValue ? item.iconValue : item.title
+  )
+    .trim()
+    .slice(0, 1)
+    .toUpperCase();
+
   return (
     <span
       className={`flex shrink-0 items-center justify-center border border-[var(--nm-border)] bg-[var(--nm-raised)] font-medium text-[var(--nm-text-2)] ${boxClass}`}
     >
-      {(item.iconType === 'fetched' || item.iconType === 'upload') && item.iconValue ? (
+      {showImage && imgSrc ? (
         <span
           className={`nm-icon-mask flex items-center justify-center bg-[var(--nm-surface)] ${imgMaskClass}`}
         >
-          <img src={item.iconValue} alt="" loading="lazy" className="h-full w-full object-cover" />
+          <img
+            src={imgSrc}
+            alt=""
+            loading="lazy"
+            onError={() => setFailedSrc(imgSrc)}
+            className="h-full w-full object-cover"
+          />
         </span>
       ) : item.iconType === 'iconify' && item.iconValue ? (
         <Icon icon={item.iconValue} className={glyphClass} />
-      ) : item.iconValue ? (
-        <span className={`font-mono-num ${letterClass}`}>
-          {item.iconValue.slice(0, 1).toUpperCase()}
-        </span>
+      ) : fallbackLetter ? (
+        <span className={`font-mono-num ${letterClass}`}>{fallbackLetter}</span>
       ) : (
         <Globe className={`${glyphClass} stroke-[1.5]`} />
       )}

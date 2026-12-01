@@ -72,9 +72,28 @@ function resolveIconPreviewSrc(serverUrl: string, value: string): string {
   return `${base}${value.startsWith('/') ? '' : '/'}${value}`;
 }
 
+function matchGroupBySuggestion(
+  groups: PrivateGroupDTO[],
+  suggestedName?: string | null,
+): PrivateGroupDTO | undefined {
+  const cleaned = suggestedName
+    ?.trim()
+    .replace(/^[└├│─\s/>»·]+/, '')
+    .trim();
+  if (!cleaned) return undefined;
+  const lower = cleaned.toLowerCase();
+  const exact = groups.find((g) => g.name.trim().toLowerCase() === lower);
+  if (exact) return exact;
+  return groups.find((g) => {
+    const gLower = g.name.trim().toLowerCase();
+    return gLower.includes(lower) || lower.includes(gLower);
+  });
+}
+
 function PopupApp() {
   const [mode, setMode] = useState<'single' | 'session'>('single');
   const [serverUrl, setServerUrl] = useState('http://localhost:3000');
+  const [siteName, setSiteName] = useState('NaviMark');
 
   // 对齐主站 BookmarkDrawer 的完整字段集
   const [title, setTitle] = useState('');
@@ -85,7 +104,7 @@ function PopupApp() {
   const [notes, setNotes] = useState('');
   const [groupId, setGroupId] = useState('');
   const [tagsText, setTagsText] = useState('');
-  const [visibility, setVisibility] = useState<BookmarkVisibility>('private');
+  const [visibility, setVisibility] = useState<BookmarkVisibility>('inherit');
   const [isPinned, setIsPinned] = useState(false);
   const [healthCheckEnabled, setHealthCheckEnabled] = useState(false);
 
@@ -100,11 +119,12 @@ function PopupApp() {
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [metaLoading, setMetaLoading] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiFeedback, setAiFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   // 多标签页一键收纳（Session 整理）状态
   const [windowTabs, setWindowTabs] = useState<WindowTabItem[]>([]);
-  const [selectedTabUrls, setSelectedTabUrls] = useState<string[]>([]);
+  const [selectedTabIds, setSelectedTabIds] = useState<number[]>([]);
   const [createShareGroup, setCreateShareGroup] = useState(true);
   const [sessionResult, setSessionResult] = useState<{
     collectionName: string;
@@ -112,6 +132,10 @@ function PopupApp() {
     skippedDuplicates: number;
     shareUrl: string | null;
   } | null>(null);
+
+  useEffect(() => {
+    document.title = `${siteName} — 一键收藏`;
+  }, [siteName]);
 
   const fetchServerMetadata = useCallback(
     async (targetUrl: string, opts?: { overwriteTitle?: boolean; overwriteDesc?: boolean }) => {
@@ -175,6 +199,7 @@ function PopupApp() {
         ]);
 
       setServerUrl(extSettings.serverUrl);
+      if (cachedSite?.siteName?.trim()) setSiteName(cachedSite.siteName.trim());
       applyDocumentTheme(resolveCanvasTheme(extSettings.themePreference, cachedSite?.defaultTheme));
       setGroups([...cachedGrps].sort((a, b) => a.sortOrder - b.sortOrder));
 
@@ -187,6 +212,7 @@ function PopupApp() {
             readCachedSiteConfig(),
           ]);
           setGroups([...freshGrps].sort((a, b) => a.sortOrder - b.sortOrder));
+          if (freshSite?.siteName?.trim()) setSiteName(freshSite.siteName.trim());
           applyDocumentTheme(
             resolveCanvasTheme(extSettings.themePreference, freshSite?.defaultTheme),
           );
@@ -205,7 +231,7 @@ function PopupApp() {
           isDuplicate: existingSet.has(normalizeUrl(t.url)),
         }));
       setWindowTabs(validTabs);
-      setSelectedTabUrls(validTabs.filter((t) => !t.isDuplicate).map((t) => t.url));
+      setSelectedTabIds(validTabs.filter((t) => !t.isDuplicate).map((t) => t.id));
 
       const tabUrl = activeTab?.url ?? '';
       const isHttpTab = /^https?:\/\//i.test(tabUrl);
@@ -277,12 +303,21 @@ function PopupApp() {
   }, [fetchServerMetadata]);
 
   const orderedGroups = useMemo(() => {
-    const tops = groups.filter((g) => g.parentId === null);
+    const sorted = [...groups].sort((a, b) => a.sortOrder - b.sortOrder);
+    const tops = sorted.filter((g) => g.parentId === null);
+    const seen = new Set<string>();
     const result: Array<{ id: string; label: string }> = [];
     for (const top of tops) {
+      seen.add(top.id);
       result.push({ id: top.id, label: top.name });
-      for (const child of groups.filter((g) => g.parentId === top.id)) {
+      for (const child of sorted.filter((g) => g.parentId === top.id)) {
+        seen.add(child.id);
         result.push({ id: child.id, label: `└ ${child.name}` });
+      }
+    }
+    for (const orphan of sorted) {
+      if (!seen.has(orphan.id)) {
+        result.push({ id: orphan.id, label: orphan.name });
       }
     }
     return result;
@@ -301,6 +336,7 @@ function PopupApp() {
     if (!target) return;
 
     setAiLoading(true);
+    setAiFeedback(null);
     setErrorMsg('');
     try {
       const base = settings.serverUrl.replace(/\/+$/, '');
@@ -312,7 +348,7 @@ function PopupApp() {
         },
         body: JSON.stringify({ url: target, title }),
       });
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => ({}))) as {
         data?: { data: AiHomelabIdentifyOutput };
         error?: { message?: string };
       };
@@ -327,11 +363,17 @@ function PopupApp() {
         setIconValue(info.suggestedIconify);
       }
       if (info.suggestedTags.length > 0) setTagsText(info.suggestedTags.join(', '));
-      const matched = groups.find(
-        (g) => g.name.toLowerCase() === info.suggestedGroup.toLowerCase(),
-      );
+      const matched = matchGroupBySuggestion(groups, info.suggestedGroup);
       if (matched) setGroupId(matched.id);
       setHealthCheckEnabled(true);
+      setStatus('idle');
+      setAiFeedback(
+        matched
+          ? `已识别内网服务并自动归入「${matched.name}」`
+          : info.suggestedGroup
+            ? `已识别内网服务（建议分组「${info.suggestedGroup}」尚未创建）`
+            : '已识别内网服务并补全元数据',
+      );
     } catch (e) {
       setStatus('error');
       setErrorMsg(e instanceof Error ? e.message : '服务识别失败');
@@ -349,6 +391,7 @@ function PopupApp() {
     }
     if (!activePrimaryUrl) return;
     setAiLoading(true);
+    setAiFeedback(null);
     setErrorMsg('');
     try {
       const base = settings.serverUrl.replace(/\/+$/, '');
@@ -364,7 +407,7 @@ function PopupApp() {
           description: description || null,
         }),
       });
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         data?: AiEnrichMetadataOutput;
         error?: { message?: string };
@@ -381,13 +424,19 @@ function PopupApp() {
       if (json.data.suggestedTags.length > 0) {
         setTagsText(json.data.suggestedTags.join(', '));
       }
-      const matched = groups.find(
-        (g) => g.name.toLowerCase() === json.data?.suggestedGroup.toLowerCase(),
-      );
+      const matched = matchGroupBySuggestion(groups, json.data.suggestedGroup);
       if (matched) setGroupId(matched.id);
+      setStatus('idle');
+      setAiFeedback(
+        matched
+          ? `已完成标题清洗与补全，并自动归类到「${matched.name}」`
+          : json.data.suggestedGroup
+            ? `已完成标题清洗与补全（建议分组「${json.data.suggestedGroup}」暂未匹配到现有分组）`
+            : '已完成 AI 标题清洗与元数据补全',
+      );
     } catch (e) {
       setStatus('error');
-      setErrorMsg(e instanceof Error ? e.message : 'AI 补全失败');
+      setErrorMsg(e instanceof Error ? e.message : 'AI 清洗补全失败');
     } finally {
       setAiLoading(false);
     }
@@ -449,9 +498,15 @@ function PopupApp() {
           visibility,
         }),
       });
+      const resJson = (await res.json().catch(() => ({}))) as {
+        data?: PrivateBookmarkDTO;
+        error?: { message?: string };
+      };
       if (!res.ok) {
-        const err = (await res.json()) as { error?: { message?: string } };
-        throw new Error(err.error?.message ?? `HTTP ${res.status}`);
+        throw new Error(resJson.error?.message ?? `HTTP ${res.status}`);
+      }
+      if (resJson.data) {
+        setExistingMatch(resJson.data);
       }
       setStatus('saved');
       // 立即刷新扩展本地缓存，保证打开新标签页立刻可见
@@ -470,7 +525,7 @@ function PopupApp() {
       return;
     }
     const chosen = windowTabs
-      .filter((t) => selectedTabUrls.includes(t.url))
+      .filter((t) => selectedTabIds.includes(t.id))
       .map((t) => ({ url: t.url, title: t.title }));
     if (chosen.length === 0) return;
 
@@ -491,7 +546,7 @@ function PopupApp() {
           createShareGroup,
         }),
       });
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => ({}))) as {
         data?: {
           collectionName: string;
           savedCount: number;
@@ -564,6 +619,7 @@ function PopupApp() {
               size="icon"
               className="nm-tip h-7 w-7"
               data-tip="重新抓取网站图标与简介"
+              data-tip-align="end"
               aria-label="重新抓取网站图标与简介"
               disabled={!activePrimaryUrl || metaLoading}
               onClick={() =>
@@ -579,6 +635,7 @@ function PopupApp() {
               size="icon"
               className="nm-tip h-7 w-7"
               data-tip="识别 Homelab 内网服务"
+              data-tip-align="end"
               aria-label="识别 Homelab 内网服务"
               disabled={!activePrimaryUrl || aiLoading}
               onClick={handleHomelabIdentify}
@@ -588,6 +645,9 @@ function PopupApp() {
             <Button
               variant="secondary"
               size="sm"
+              className="nm-tip"
+              data-tip="AI 清洗冗余标题、生成简介并自动匹配现有分组"
+              data-tip-align="end"
               disabled={!activePrimaryUrl || aiLoading}
               onClick={handleSingleAiEnrich}
             >
@@ -596,7 +656,7 @@ function PopupApp() {
               ) : (
                 <Bot className="h-3 w-3 stroke-[1.5]" />
               )}
-              <span>AI 补全</span>
+              <span>{aiLoading ? 'AI 补全中...' : 'AI 清洗补全'}</span>
             </Button>
           </div>
         ) : (
@@ -609,6 +669,12 @@ function PopupApp() {
           {existingMatch ? (
             <div className="rounded-lg border border-[var(--nm-accent)] bg-[var(--nm-accent-soft)] px-2.5 py-1.5 text-[11px] text-[var(--nm-accent-ink)]">
               已收藏于库中，保存将直接更新元数据避免重复。
+            </div>
+          ) : null}
+
+          {aiFeedback ? (
+            <div className="rounded-lg border border-[var(--nm-accent)]/40 bg-[var(--nm-accent-soft)] px-2.5 py-1.5 text-[11px] text-[var(--nm-accent-ink)]">
+              {aiFeedback}
             </div>
           ) : null}
 
@@ -685,35 +751,73 @@ function PopupApp() {
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <Select
-              value={groupId}
-              onChange={(e) => setGroupId(e.target.value)}
-              className="h-8 text-xs"
-            >
-              <option value="">杂物箱 / 未分类</option>
-              {orderedGroups.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.label}
-                </option>
-              ))}
-            </Select>
-            <Select
-              value={visibility}
-              onChange={(e) => setVisibility(e.target.value as BookmarkVisibility)}
-              className="h-8 text-xs"
-            >
-              <option value="private">私密</option>
-              <option value="inherit">跟随分组</option>
-              <option value="public">公开</option>
-            </Select>
+            <div>
+              <label htmlFor="pop-group" className="mb-1 block text-[11px] text-[var(--nm-text-3)]">
+                所属分组
+              </label>
+              <Select
+                id="pop-group"
+                value={groupId}
+                onChange={(e) => {
+                  setGroupId(e.target.value);
+                  if (status === 'saved') setStatus('idle');
+                }}
+                className="h-8 text-xs"
+              >
+                <option value="">杂物箱（未分类）</option>
+                {orderedGroups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label htmlFor="pop-vis" className="mb-1 block text-[11px] text-[var(--nm-text-3)]">
+                可见性策略
+              </label>
+              <Select
+                id="pop-vis"
+                value={visibility}
+                onChange={(e) => {
+                  setVisibility(e.target.value as BookmarkVisibility);
+                  if (status === 'saved') setStatus('idle');
+                }}
+                className="h-8 text-xs"
+              >
+                <option value="inherit">跟随所属分组</option>
+                <option value="public">公开展示</option>
+                <option value="private">强制私密</option>
+              </Select>
+            </div>
           </div>
 
-          <Input
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="简介描述（自动识别页面描述，或点 AI 补全）"
-            className="h-8 text-xs"
-          />
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label htmlFor="pop-desc" className="text-[11px] text-[var(--nm-text-3)]">
+                简介描述
+              </label>
+              <button
+                type="button"
+                disabled={!activePrimaryUrl || aiLoading}
+                onClick={handleSingleAiEnrich}
+                className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[var(--nm-accent-ink)] hover:underline disabled:opacity-40"
+              >
+                <Bot className="h-3 w-3 stroke-[1.5]" />
+                {aiLoading ? 'AI 清洗补全中...' : 'AI 清洗标题与补全'}
+              </button>
+            </div>
+            <Input
+              id="pop-desc"
+              value={description}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                if (status === 'saved') setStatus('idle');
+              }}
+              placeholder="简短说明用途（自动识别页面描述，或点 AI 清洗标题与补全）"
+              className="h-8 text-xs"
+            />
+          </div>
 
           <Input
             value={tagsText}
@@ -775,7 +879,7 @@ function PopupApp() {
           </p>
           <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border border-[var(--nm-border)] p-1.5">
             {windowTabs.map((tab) => {
-              const checked = selectedTabUrls.includes(tab.url);
+              const checked = selectedTabIds.includes(tab.id);
               return (
                 <label
                   key={tab.id}
@@ -785,8 +889,12 @@ function PopupApp() {
                     type="checkbox"
                     checked={checked}
                     onChange={(e) =>
-                      setSelectedTabUrls((prev) =>
-                        e.target.checked ? [...prev, tab.url] : prev.filter((u) => u !== tab.url),
+                      setSelectedTabIds((prev) =>
+                        e.target.checked
+                          ? prev.includes(tab.id)
+                            ? prev
+                            : [...prev, tab.id]
+                          : prev.filter((id) => id !== tab.id),
                       )
                     }
                     className="accent-[var(--nm-accent)]"
@@ -833,12 +941,12 @@ function PopupApp() {
 
           <div className="flex items-center justify-between pt-1">
             <span className="text-[11px] text-[var(--nm-text-3)] font-mono-num">
-              已选 {selectedTabUrls.length} / {windowTabs.length}
+              已选 {selectedTabIds.length} / {windowTabs.length}
             </span>
             <Button
               variant="primary"
               size="sm"
-              disabled={selectedTabUrls.length === 0 || aiLoading}
+              disabled={selectedTabIds.length === 0 || aiLoading}
               onClick={handleOrganizeSession}
             >
               {aiLoading ? (

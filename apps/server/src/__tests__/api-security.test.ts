@@ -16,7 +16,10 @@ describe('@navimark/server — 初始化锁定与公开/私有严格隔离集成
   it('未初始化时 /setup/status 返回 false，完成 /setup/init 后再次调用永久返回 403', async () => {
     const statusBefore = await app.request('/api/v1/setup/status');
     expect(statusBefore.status).toBe(200);
-    expect(await statusBefore.json()).toEqual({ ok: true, data: { initialized: false } });
+    expect(await statusBefore.json()).toEqual({
+      ok: true,
+      data: expect.objectContaining({ initialized: false, siteName: 'NaviMark' }),
+    });
 
     const initRes = await app.request('/api/v1/setup/init', {
       method: 'POST',
@@ -31,6 +34,17 @@ describe('@navimark/server — 初始化锁定与公开/私有严格隔离集成
       }),
     });
     expect(initRes.status).toBe(200);
+
+    const statusAfter = await app.request('/api/v1/setup/status');
+    expect(statusAfter.status).toBe(200);
+    expect(await statusAfter.json()).toEqual({
+      ok: true,
+      data: {
+        initialized: true,
+        siteName: 'NaviMark Lab',
+        siteSubtitle: '自托管测试导航',
+      },
+    });
 
     // 二次初始化必须被 403 锁定
     const secondInit = await app.request('/api/v1/setup/init', {

@@ -1,7 +1,7 @@
 import { Button, Input } from '@navimark/ui';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyRound, ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ApiRequestError, apiRequest } from '../../lib/api-client.js';
 
@@ -12,6 +12,21 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [requireTotp, setRequireTotp] = useState(false);
+
+  const setupQuery = useQuery({
+    queryKey: ['setup-status'],
+    queryFn: () =>
+      apiRequest<{ initialized: boolean; siteName?: string; siteSubtitle?: string }>(
+        '/api/v1/setup/status',
+      ),
+    staleTime: 60_000,
+  });
+
+  const siteTitle = setupQuery.data?.siteName?.trim() || 'NaviMark';
+
+  useEffect(() => {
+    document.title = `登录 — ${siteTitle}`;
+  }, [siteTitle]);
 
   const loginMutation = useMutation({
     mutationFn: () =>
@@ -42,7 +57,9 @@ export function LoginPage() {
             <KeyRound className="h-4 w-4 stroke-[1.5] text-[var(--nm-accent)]" />
           </span>
           <div>
-            <h1 className="text-sm font-semibold text-[var(--nm-text)]">解锁私有工作台</h1>
+            <h1 className="text-sm font-semibold text-[var(--nm-text)]">
+              {siteTitle} · 解锁私有工作台
+            </h1>
             <p className="text-xs text-[var(--nm-text-3)]">验证管理员身份以访问内网服务与控制台</p>
           </div>
         </div>

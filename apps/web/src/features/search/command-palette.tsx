@@ -9,7 +9,7 @@ import {
 import { Badge, Keycap } from '@navimark/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Command } from 'cmdk';
-import { Bot, Check, Compass, ExternalLink, Loader2, Search, Send } from 'lucide-react';
+import { Bot, Check, Compass, ExternalLink, Loader2, Search, Send, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../../lib/api-client.js';
 import { BookmarkSearchEngine, type SearchableBookmarkItem } from '../../lib/search-index.js';
@@ -151,6 +151,16 @@ export function CommandPalette({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [commandPaletteOpen, setCommandPaletteOpen]);
 
+  // 移动端打开搜索浮层时锁定背景滚动，防止页面横向或纵向被撑开/拖动
+  useEffect(() => {
+    if (!commandPaletteOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [commandPaletteOpen]);
+
   if (!commandPaletteOpen) return null;
 
   const openExternalSearch = (raw: string) => {
@@ -187,10 +197,48 @@ export function CommandPalette({
 
   const aiEnabled = Boolean(isOwnerView && aiStatusQuery.data?.configured);
 
+  const aiModeSwitcher = (
+    <div className="inline-flex shrink-0 rounded-md border border-[var(--nm-border)] bg-[var(--nm-raised)] p-0.5 text-[11px]">
+      <button
+        type="button"
+        onClick={() => setSearchMode('keyword')}
+        className={`cursor-pointer rounded px-2 py-0.5 ${
+          searchMode === 'keyword'
+            ? 'bg-[var(--nm-surface)] text-[var(--nm-text)]'
+            : 'text-[var(--nm-text-3)]'
+        }`}
+      >
+        关键词
+      </button>
+      <button
+        type="button"
+        onClick={() => setSearchMode('semantic')}
+        className={`cursor-pointer rounded px-2 py-0.5 ${
+          searchMode === 'semantic'
+            ? 'bg-[var(--nm-accent-soft)] text-[var(--nm-accent-ink)]'
+            : 'text-[var(--nm-text-3)]'
+        }`}
+      >
+        语义
+      </button>
+      <button
+        type="button"
+        onClick={() => setSearchMode('rag')}
+        className={`cursor-pointer rounded px-2 py-0.5 ${
+          searchMode === 'rag'
+            ? 'bg-[var(--nm-accent-soft)] text-[var(--nm-accent-ink)]'
+            : 'text-[var(--nm-text-3)]'
+        }`}
+      >
+        问答
+      </button>
+    </div>
+  );
+
   return (
     <div
       role="presentation"
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/55 px-4 pt-[14vh] backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex w-full items-start justify-center overflow-x-hidden bg-black/55 p-3 pt-[8vh] backdrop-blur-xs sm:px-4 sm:pt-[14vh]"
       onClick={() => setCommandPaletteOpen(false)}
       onKeyDown={(e) => {
         if (e.key === 'Escape') setCommandPaletteOpen(false);
@@ -198,7 +246,7 @@ export function CommandPalette({
     >
       <div
         role="presentation"
-        className="nm-panel w-full max-w-xl overflow-hidden rounded-2xl shadow-[var(--nm-shadow-float)]"
+        className="nm-panel flex max-h-[82dvh] w-full max-w-xl min-w-0 flex-col overflow-hidden rounded-2xl shadow-[var(--nm-shadow-float)]"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.stopPropagation()}
       >
@@ -206,6 +254,7 @@ export function CommandPalette({
           shouldFilter={false}
           value={selectedValue}
           onValueChange={setSelectedValue}
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
           onKeyDown={(e) => {
             if (
               aiEnabled &&
@@ -247,88 +296,62 @@ export function CommandPalette({
             }
           }}
         >
-          <div className="flex items-center gap-2 border-b border-[var(--nm-border)] px-4 py-3">
-            {searchMode === 'rag' ? (
-              <Bot className="h-4 w-4 shrink-0 stroke-[1.5] text-[var(--nm-accent)]" />
-            ) : (
-              <Search className="h-4 w-4 shrink-0 stroke-[1.5] text-[var(--nm-text-3)]" />
-            )}
-            <Command.Input
-              autoFocus
-              value={query}
-              onValueChange={setQuery}
-              placeholder={
-                searchMode === 'rag'
-                  ? '向我的书签库提问，如“我收藏过哪些开源图标库？对比一下”（回车提问）...'
-                  : searchMode === 'semantic'
-                    ? '输入自然语言描述，如“免费开源 SVG 图标库”...'
-                    : '搜索书签、拼音首字母、@分组、#标签、:lan 或 g 搜 Google...'
-              }
-              className="w-full bg-transparent text-sm text-[var(--nm-text)] placeholder:text-[var(--nm-text-3)] focus:outline-none"
-            />
+          <div className="shrink-0 border-b border-[var(--nm-border)]">
+            <div className="flex min-w-0 items-center gap-2 px-3 py-2.5 sm:px-4 sm:py-3">
+              {searchMode === 'rag' ? (
+                <Bot className="h-4 w-4 shrink-0 stroke-[1.5] text-[var(--nm-accent)]" />
+              ) : (
+                <Search className="h-4 w-4 shrink-0 stroke-[1.5] text-[var(--nm-text-3)]" />
+              )}
+              <Command.Input
+                autoFocus
+                value={query}
+                onValueChange={setQuery}
+                placeholder={
+                  searchMode === 'rag'
+                    ? '向我的书签库提问（回车提问）...'
+                    : searchMode === 'semantic'
+                      ? '输入自然语言描述，如“开源 SVG 图标库”...'
+                      : '搜索书签、拼音首字母、@分组、#标签...'
+                }
+                className="min-w-0 flex-1 bg-transparent text-base text-[var(--nm-text)] placeholder:text-[var(--nm-text-3)] focus:outline-none sm:text-sm"
+              />
+              {aiEnabled ? <div className="hidden sm:block">{aiModeSwitcher}</div> : null}
+              {copiedNotice ? (
+                <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-[var(--nm-positive)]">
+                  <Check className="h-3 w-3" />
+                  已复制
+                </span>
+              ) : null}
+              <button
+                type="button"
+                aria-label="关闭搜索"
+                onClick={() => setCommandPaletteOpen(false)}
+                className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--nm-text-3)] hover:bg-[var(--nm-raised)] hover:text-[var(--nm-text)] sm:h-auto sm:w-auto sm:p-0 sm:hover:bg-transparent"
+              >
+                <X className="h-4 w-4 stroke-[1.5] sm:hidden" />
+                <Keycap className="hidden sm:inline-flex">ESC</Keycap>
+              </button>
+            </div>
             {aiEnabled ? (
-              <div className="inline-flex shrink-0 rounded-md border border-[var(--nm-border)] bg-[var(--nm-raised)] p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setSearchMode('keyword')}
-                  className={`cursor-pointer rounded px-2 py-0.5 ${
-                    searchMode === 'keyword'
-                      ? 'bg-[var(--nm-surface)] text-[var(--nm-text)]'
-                      : 'text-[var(--nm-text-3)]'
-                  }`}
-                >
-                  关键词
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSearchMode('semantic')}
-                  className={`cursor-pointer rounded px-2 py-0.5 ${
-                    searchMode === 'semantic'
-                      ? 'bg-[var(--nm-accent-soft)] text-[var(--nm-accent-ink)]'
-                      : 'text-[var(--nm-text-3)]'
-                  }`}
-                >
-                  语义
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSearchMode('rag')}
-                  className={`cursor-pointer rounded px-2 py-0.5 ${
-                    searchMode === 'rag'
-                      ? 'bg-[var(--nm-accent-soft)] text-[var(--nm-accent-ink)]'
-                      : 'text-[var(--nm-text-3)]'
-                  }`}
-                >
-                  问答
-                </button>
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--nm-border)]/70 px-3 py-1.5 sm:hidden">
+                <span className="text-[11px] text-[var(--nm-text-3)]">检索模式</span>
+                {aiModeSwitcher}
               </div>
             ) : null}
-            {copiedNotice ? (
-              <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-[var(--nm-positive)]">
-                <Check className="h-3 w-3" />
-                已复制
-              </span>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => setCommandPaletteOpen(false)}
-              className="cursor-pointer"
-            >
-              <Keycap>ESC</Keycap>
-            </button>
           </div>
 
           {aiEnabled && searchMode === 'rag' ? (
-            <div className="max-h-96 space-y-3 overflow-y-auto p-4 text-xs">
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden p-3 text-xs sm:max-h-96 sm:p-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[var(--nm-text-3)]">
+                <span className="min-w-0 flex-1 text-[var(--nm-text-3)]">
                   基于已收藏书签的标题、简介与笔记生成对比回答与站内直达引用
                 </span>
                 <button
                   type="button"
                   disabled={query.trim().length < 2 || ragAskMutation.isPending}
                   onClick={() => ragAskMutation.mutate(query.trim())}
-                  className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md bg-[var(--nm-cta-bg)] px-2.5 text-xs font-medium text-[var(--nm-cta-text)] disabled:opacity-50"
+                  className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md bg-[var(--nm-cta-bg)] px-2.5 text-xs font-medium text-[var(--nm-cta-text)] disabled:opacity-50"
                 >
                   {ragAskMutation.isPending ? (
                     <Loader2 className="h-3 w-3 animate-spin" />
@@ -340,7 +363,7 @@ export function CommandPalette({
               </div>
 
               {ragAskMutation.isError ? (
-                <div className="rounded-lg border border-[var(--nm-negative)]/30 bg-[var(--nm-raised)] p-3 text-[var(--nm-negative)]">
+                <div className="break-words rounded-lg border border-[var(--nm-negative)]/30 bg-[var(--nm-raised)] p-3 text-[var(--nm-negative)]">
                   {ragAskMutation.error instanceof Error
                     ? ragAskMutation.error.message
                     : '问答请求失败'}
@@ -349,7 +372,7 @@ export function CommandPalette({
 
               {ragAskMutation.data ? (
                 <div className="space-y-3">
-                  <div className="whitespace-pre-wrap rounded-xl border border-[var(--nm-border)] bg-[var(--nm-raised)]/50 p-3 leading-relaxed text-[var(--nm-text)]">
+                  <div className="break-words whitespace-pre-wrap rounded-xl border border-[var(--nm-border)] bg-[var(--nm-raised)]/50 p-3 leading-relaxed text-[var(--nm-text)]">
                     {ragAskMutation.data.answer}
                   </div>
                   {ragAskMutation.data.citations.length > 0 ? (
@@ -362,9 +385,9 @@ export function CommandPalette({
                           key={bookmark.id}
                           type="button"
                           onClick={() => openBookmarkItem(bookmark, false)}
-                          className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-surface)] px-3 py-2 text-left transition-colors hover:border-[var(--nm-border-strong)] hover:bg-[var(--nm-hover)]"
+                          className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-3 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-surface)] px-3 py-2 text-left transition-colors hover:border-[var(--nm-border-strong)] hover:bg-[var(--nm-hover)]"
                         >
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="truncate font-medium text-[var(--nm-text)]">
                               {bookmark.title}
                             </div>
@@ -385,7 +408,7 @@ export function CommandPalette({
               )}
             </div>
           ) : (
-            <Command.List className="max-h-80 overflow-y-auto p-2">
+            <Command.List className="min-h-0 max-h-[55dvh] overflow-y-auto overflow-x-hidden p-2 sm:max-h-80">
               {mergedResults.map(({ bm, semanticLabel }) => {
                 const targetUrl = resolveBookmarkTargetUrl(
                   bm,
@@ -397,14 +420,14 @@ export function CommandPalette({
                     key={bm.id}
                     value={bm.id}
                     onSelect={() => openBookmarkItem(bm, false)}
-                    className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-[13px] text-[var(--nm-text-2)] data-[selected=true]:bg-[var(--nm-raised)] data-[selected=true]:text-[var(--nm-text)]"
+                    className="flex min-w-0 cursor-pointer items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-[var(--nm-text-2)] data-[selected=true]:bg-[var(--nm-raised)] data-[selected=true]:text-[var(--nm-text)] sm:gap-3 sm:px-3"
                   >
-                    <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5">
                       <Compass className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--nm-text-3)]" />
                       <span className="truncate font-medium text-[var(--nm-text)]">{bm.title}</span>
                       {semanticLabel ? <Badge active>{semanticLabel}</Badge> : null}
                     </div>
-                    <span className="shrink-0 text-xs text-[var(--nm-text-3)] font-mono-num">
+                    <span className="max-w-[38%] shrink-0 truncate text-xs text-[var(--nm-text-3)] font-mono-num">
                       {extractDisplayHost(targetUrl)}
                     </span>
                   </Command.Item>
@@ -415,13 +438,15 @@ export function CommandPalette({
                 <Command.Item
                   value={`search-external-${query}`}
                   onSelect={() => openExternalSearch(query)}
-                  className="mt-1 flex cursor-pointer items-center justify-between rounded-lg border border-dashed border-[var(--nm-border)] px-3 py-2 text-xs text-[var(--nm-text-2)] data-[selected=true]:border-[var(--nm-accent)] data-[selected=true]:text-[var(--nm-accent-ink)]"
+                  className="mt-1 flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg border border-dashed border-[var(--nm-border)] px-2.5 py-2 text-xs text-[var(--nm-text-2)] data-[selected=true]:border-[var(--nm-accent)] data-[selected=true]:text-[var(--nm-accent-ink)] sm:px-3"
                 >
-                  <span className="flex items-center gap-2">
-                    <ExternalLink className="h-3.5 w-3.5 stroke-[1.5]" />
-                    使用 <strong>{activeEngine.name}</strong> 搜索 “{query}”
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
+                    <span className="truncate">
+                      使用 <strong>{activeEngine.name}</strong> 搜索 “{query}”
+                    </span>
                   </span>
-                  <span className="flex items-center gap-1">
+                  <span className="hidden shrink-0 items-center gap-1 sm:flex">
                     <Keycap>Tab</Keycap>
                     <span>切换引擎</span>
                   </span>
@@ -430,8 +455,8 @@ export function CommandPalette({
             </Command.List>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nm-border)] px-4 py-2 text-[11px] text-[var(--nm-text-3)]">
-            <div className="flex flex-wrap items-center gap-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--nm-border)] px-3 py-2 text-[11px] text-[var(--nm-text-3)] sm:px-4">
+            <div className="hidden flex-wrap items-center gap-3 sm:flex">
               <span>
                 <Keycap>↑↓</Keycap> 选择
               </span>
@@ -450,6 +475,7 @@ export function CommandPalette({
                 <Keycap>Tab</Keycap> 切引擎
               </span>
             </div>
+            <span className="text-[11px] text-[var(--nm-text-3)] sm:hidden">点击条目即可打开</span>
             <span className="font-mono-num">{mergedResults.length} 项匹配</span>
           </div>
         </Command>
