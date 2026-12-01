@@ -910,7 +910,7 @@ function readLocalAppVersion(): string {
       // try next
     }
   }
-  return '0.1.5';
+  return '0.1.6';
 }
 
 function compareSemver(remote: string, local: string): number {
