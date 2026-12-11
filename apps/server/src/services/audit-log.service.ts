@@ -148,6 +148,10 @@ function inferCategoryAndLabel(
     return { category: 'governance', action: 'governance.op', label: '数据治理操作' };
   }
   if (clean.startsWith('/backups')) {
+    if (clean.endsWith('/restore'))
+      return { category: 'backup', action: 'backup.restore', label: '从快照恢复数据库' };
+    if (clean.endsWith('/config'))
+      return { category: 'backup', action: 'backup.config', label: '更新备份保留策略' };
     return { category: 'backup', action: 'backup.op', label: '数据库备份快照' };
   }
   if (clean.startsWith('/transfer') || clean.startsWith('/engines')) {

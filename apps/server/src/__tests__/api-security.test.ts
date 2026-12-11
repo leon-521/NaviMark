@@ -43,6 +43,8 @@ describe('@navimark/server — 初始化锁定与公开/私有严格隔离集成
         initialized: true,
         siteName: 'NaviMark Lab',
         siteSubtitle: '自托管测试导航',
+        logoUrl: null,
+        faviconUrl: null,
       },
     });
 

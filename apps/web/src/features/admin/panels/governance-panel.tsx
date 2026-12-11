@@ -5,6 +5,8 @@ import {
   AlertTriangle,
   ArrowRight,
   Bot,
+  CheckCircle2,
+  Clock,
   CopyCheck,
   Link2Off,
   Loader2,
@@ -18,7 +20,7 @@ import { apiRequest } from '../../../lib/api-client.js';
 import { AiGovernancePanel } from './ai-governance-panel.js';
 import { TransferTrashPanel } from './transfer-trash-panel.js';
 
-type SubTab = 'duplicates' | 'dead-links' | 'ai-organize' | 'transfer-trash';
+type SubTab = 'duplicates' | 'dead-links' | 'stale' | 'ai-organize' | 'transfer-trash';
 
 interface DuplicateCluster {
   normalizedUrl: string;
@@ -30,9 +32,25 @@ interface DeadLinkItem {
   redirectTarget: string | null;
 }
 
+interface StaleBookmarkItem {
+  bookmark: PrivateBookmarkDTO;
+  groupName: string;
+  idleDays: number;
+  neverVisited: boolean;
+}
+
+interface StaleGovernanceResponse {
+  cutoffDays: number;
+  totalStale: number;
+  neverVisitedCount: number;
+  items: StaleBookmarkItem[];
+  topVisited: Array<{ bookmark: PrivateBookmarkDTO; groupName: string }>;
+}
+
 const VALID_SUB_TABS = new Set<SubTab>([
   'duplicates',
   'dead-links',
+  'stale',
   'ai-organize',
   'transfer-trash',
 ]);
@@ -48,6 +66,9 @@ export function GovernancePanel() {
   const [scanSummary, setScanSummary] = useState<string | null>(null);
   const [healResults, setHealResults] = useState<Record<string, AiDeadLinkHealOutput>>({});
   const [healingId, setHealingId] = useState<string | null>(null);
+  const [staleDays, setStaleDays] = useState<90 | 180 | 365>(90);
+  const [includeNeverVisited, setIncludeNeverVisited] = useState(true);
+  const [selectedStaleIds, setSelectedStaleIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (subParam && VALID_SUB_TABS.has(subParam)) {
@@ -75,14 +96,46 @@ export function GovernancePanel() {
     queryFn: () => apiRequest<DeadLinkItem[]>('/api/v1/governance/dead-links'),
   });
 
+  const staleQuery = useQuery({
+    queryKey: ['admin-stale-bookmarks', staleDays, includeNeverVisited],
+    queryFn: () =>
+      apiRequest<StaleGovernanceResponse>(
+        `/api/v1/governance/stale?days=${staleDays}&includeNeverVisited=${includeNeverVisited}`,
+      ),
+  });
+
   const refreshAll = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['admin-duplicates'] }),
       queryClient.invalidateQueries({ queryKey: ['admin-dead-links'] }),
+      queryClient.invalidateQueries({ queryKey: ['admin-stale-bookmarks'] }),
       queryClient.invalidateQueries({ queryKey: ['admin-bookmarks'] }),
       queryClient.invalidateQueries({ queryKey: ['workspace-bootstrap'] }),
     ]);
   };
+
+  const batchTrashStaleMutation = useMutation({
+    mutationFn: (bookmarkIds: string[]) =>
+      apiRequest('/api/v1/workspace/bookmarks/batch', {
+        method: 'POST',
+        body: JSON.stringify({ bookmarkIds, action: 'soft_delete' }),
+      }),
+    onSuccess: async (_, ids) => {
+      setSelectedStaleIds([]);
+      setScanSummary(`已将 ${ids.length} 条吃灰书签移入 30 天回收站。`);
+      await refreshAll();
+    },
+  });
+
+  const markActiveMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiRequest(`/api/v1/workspace/bookmarks/${id}/click`, { method: 'POST' }),
+    onSuccess: async (_, id) => {
+      setSelectedStaleIds((prev) => prev.filter((itemId) => itemId !== id));
+      setScanSummary('已更新访问时间，该书签将从吃灰清单移除。');
+      await refreshAll();
+    },
+  });
 
   const mergeMutation = useMutation({
     mutationFn: ({
@@ -182,6 +235,8 @@ export function GovernancePanel() {
 
   const exactClusters = dupQuery.data?.exactClusters ?? [];
   const deadItems = deadQuery.data ?? [];
+  const staleItems = staleQuery.data?.items ?? [];
+  const topVisited = staleQuery.data?.topVisited ?? [];
 
   return (
     <div className="space-y-5">
@@ -189,7 +244,7 @@ export function GovernancePanel() {
         <div>
           <h1 className="text-base font-semibold text-[var(--nm-text)]">数据治理与回收站中心</h1>
           <p className="text-xs text-[var(--nm-text-3)]">
-            查重合并、死链巡检与自愈、AI 批量整理与分类体系规划、导入导出与 30 天回收站
+            查重合并、死链巡检与自愈、吃灰书签清理、AI 批量整理与规划、导入导出与 30 天回收站
           </p>
         </div>
 
@@ -198,6 +253,7 @@ export function GovernancePanel() {
             [
               ['duplicates', `查重合并 (${exactClusters.length})`],
               ['dead-links', `死链巡检 (${deadItems.length})`],
+              ['stale', `吃灰书签 (${staleItems.length})`],
               ['ai-organize', 'AI 整理与规划'],
               ['transfer-trash', '导入导出与回收站'],
             ] as const
@@ -480,6 +536,172 @@ export function GovernancePanel() {
                         ) : null}
                       </div>
                     ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : subTab === 'stale' ? (
+        <div className="space-y-4">
+          {topVisited.length > 0 ? (
+            <div className="nm-panel space-y-2.5 rounded-xl p-4">
+              <div className="text-xs font-medium text-[var(--nm-text-2)]">最常访问 TOP 排行</div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {topVisited.map(({ bookmark, groupName }) => (
+                  <a
+                    key={bookmark.id}
+                    href={bookmark.urlWan || bookmark.urlLan || '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)]/40 px-3 py-2 text-xs transition-colors hover:border-[var(--nm-border-strong)]"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-[var(--nm-text)]">
+                        {bookmark.title}
+                      </div>
+                      <div className="truncate text-[11px] text-[var(--nm-text-3)]">
+                        {groupName}
+                      </div>
+                    </div>
+                    <Badge active>{bookmark.clickCount} 次</Badge>
+                  </a>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="nm-panel flex flex-wrap items-center justify-between gap-3 rounded-xl p-4 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[var(--nm-text-3)]">未访问阈值：</span>
+              {([90, 180, 365] as const).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => {
+                    setStaleDays(d);
+                    setSelectedStaleIds([]);
+                  }}
+                  className={`cursor-pointer rounded-md border px-2.5 py-1 ${
+                    staleDays === d
+                      ? 'border-[var(--nm-accent)] bg-[var(--nm-accent-soft)] font-medium text-[var(--nm-accent-ink)]'
+                      : 'border-[var(--nm-border)] text-[var(--nm-text-2)] hover:text-[var(--nm-text)]'
+                  }`}
+                >
+                  超过 {d} 天
+                </button>
+              ))}
+              <label className="ml-1 inline-flex cursor-pointer items-center gap-1.5 text-[var(--nm-text-2)]">
+                <input
+                  type="checkbox"
+                  checked={includeNeverVisited}
+                  onChange={(e) => {
+                    setIncludeNeverVisited(e.target.checked);
+                    setSelectedStaleIds([]);
+                  }}
+                  className="accent-[var(--nm-accent)]"
+                />
+                <span>包含从未访问（共 {staleQuery.data?.neverVisitedCount ?? 0} 条）</span>
+              </label>
+            </div>
+
+            {selectedStaleIds.length > 0 ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="border-[var(--nm-negative)]/40 text-[var(--nm-negative)] hover:border-[var(--nm-negative)]"
+                disabled={batchTrashStaleMutation.isPending}
+                onClick={() => batchTrashStaleMutation.mutate(selectedStaleIds)}
+              >
+                <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
+                批量移入回收站 ({selectedStaleIds.length})
+              </Button>
+            ) : null}
+          </div>
+
+          {scanSummary ? (
+            <p className="text-xs text-[var(--nm-accent-ink)]">{scanSummary}</p>
+          ) : null}
+
+          {staleItems.length === 0 ? (
+            <div className="nm-panel flex flex-col items-center gap-2 rounded-xl p-10 text-xs text-[var(--nm-text-3)]">
+              <Clock className="h-5 w-5 stroke-[1.5] text-[var(--nm-positive)]" />
+              <span>太棒了！当前没有超过 {staleDays} 天未访问的吃灰书签。</span>
+            </div>
+          ) : (
+            <div className="nm-panel divide-y divide-[var(--nm-border)] rounded-xl">
+              <div className="flex items-center justify-between px-4 py-2.5 text-xs text-[var(--nm-text-3)]">
+                <label className="inline-flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={staleItems.length > 0 && selectedStaleIds.length === staleItems.length}
+                    onChange={(e) =>
+                      setSelectedStaleIds(
+                        e.target.checked ? staleItems.map((i) => i.bookmark.id) : [],
+                      )
+                    }
+                    className="accent-[var(--nm-accent)]"
+                  />
+                  <span>全选当前清单（{staleItems.length} 条）</span>
+                </label>
+                <span>按闲置天数倒序排列</span>
+              </div>
+              {staleItems.map(({ bookmark, groupName, idleDays, neverVisited }) => {
+                const checked = selectedStaleIds.includes(bookmark.id);
+                return (
+                  <div
+                    key={bookmark.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                  >
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setSelectedStaleIds((prev) =>
+                            e.target.checked
+                              ? [...prev, bookmark.id]
+                              : prev.filter((id) => id !== bookmark.id),
+                          )
+                        }
+                        className="accent-[var(--nm-accent)]"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate font-medium text-[var(--nm-text)]">
+                            {bookmark.title}
+                          </span>
+                          <Badge>{groupName}</Badge>
+                          <span className="text-[11px] text-[var(--nm-text-3)] font-mono-num">
+                            {neverVisited
+                              ? `从未访问 · 已闲置 ${idleDays} 天`
+                              : `点击 ${bookmark.clickCount} 次 · ${idleDays} 天未访问`}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 truncate text-[11px] text-[var(--nm-text-3)] font-mono-num">
+                          {bookmark.urlWan || bookmark.urlLan}
+                        </div>
+                      </div>
+                    </label>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={markActiveMutation.isPending}
+                        onClick={() => markActiveMutation.mutate(bookmark.id)}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5 stroke-[1.5]" />
+                        保留活跃
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={batchTrashStaleMutation.isPending}
+                        onClick={() => batchTrashStaleMutation.mutate([bookmark.id])}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 stroke-[1.5] text-[var(--nm-negative)]" />
+                      </Button>
+                    </div>
                   </div>
                 );
               })}

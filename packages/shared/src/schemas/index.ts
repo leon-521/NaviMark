@@ -136,12 +136,32 @@ export const PrivateGroupSchema: z.ZodType<PrivateGroupDTO> = PrivateGroupBaseSc
 // ============================================================================
 // 站点配置、初始化向导与认证入参校验 Schema
 // ============================================================================
+const safeBrandAssetUrlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .refine(
+    (val) => {
+      if (!val) return true;
+      if (val.startsWith('/assets/') && !val.startsWith('//') && !val.includes('..')) return true;
+      try {
+        const u = new URL(val);
+        return u.protocol === 'http:' || u.protocol === 'https:';
+      } catch {
+        return false;
+      }
+    },
+    { message: '图标地址仅支持站内 /assets/... 或合法的 http(s) URL' },
+  )
+  .transform((val) => (val ? val : null));
+
 export const PublicSiteConfigSchema = z
   .object({
     siteName: z.string().default('NaviMark'),
     siteSubtitle: z.string().default('精密书签启动台与资源导航'),
     siteUrl: z.string().default(''),
-    logoUrl: z.string().nullable().default(null),
+    logoUrl: safeBrandAssetUrlSchema.nullable().default(null),
+    faviconUrl: safeBrandAssetUrlSchema.nullable().default(null),
     accessMode: z.enum(SITE_ACCESS_MODES).default('dual'),
     defaultTheme: z.enum(THEME_MODES).default('dark'),
     defaultViewMode: z.enum(VIEW_MODES).default('card'),
@@ -151,10 +171,25 @@ export const PublicSiteConfigSchema = z
     socialLinks: z
       .array(
         z.object({
-          label: z.string(),
-          url: httpUrlSchema('请输入合法的社交链接 URL'),
+          label: z.string().trim().min(1).max(40),
+          url: z
+            .string()
+            .trim()
+            .refine(
+              (val) => {
+                if (/^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(val)) return true;
+                try {
+                  const u = new URL(val);
+                  return u.protocol === 'http:' || u.protocol === 'https:';
+                } catch {
+                  return false;
+                }
+              },
+              { message: '请输入合法的 http(s) 或 mailto: 链接' },
+            ),
         }),
       )
+      .max(12)
       .default([]),
   })
   .strip();

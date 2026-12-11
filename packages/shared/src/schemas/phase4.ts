@@ -63,6 +63,38 @@ export const TotpConfirmInputSchema = z.object({
     .regex(/^\d{6}$/, '请输入 6 位数字验证码'),
 });
 
+export const NOTIFICATION_CHANNELS = [
+  'feishu',
+  'dingtalk',
+  'wecom',
+  'telegram',
+  'bark',
+  'webhook',
+] as const;
+export type NotificationChannelType = (typeof NOTIFICATION_CHANNELS)[number];
+
+export const NotificationEventsSchema = z.object({
+  healthDown: z.boolean().default(true),
+  authFailure: z.boolean().default(true),
+  newVersion: z.boolean().default(true),
+  backupFailure: z.boolean().default(true),
+});
+
+export const NotificationConfigInputSchema = z.object({
+  enabled: z.boolean().default(false),
+  channel: z.enum(NOTIFICATION_CHANNELS).default('feishu'),
+  webhookUrl: z.string().trim().max(500).default(''),
+  secretOrToken: z.string().trim().max(300).optional(),
+  chatId: z.string().trim().max(120).optional().default(''),
+  events: NotificationEventsSchema.default({
+    healthDown: true,
+    authFailure: true,
+    newVersion: true,
+    backupFailure: true,
+  }),
+});
+export type NotificationConfigInput = z.infer<typeof NotificationConfigInputSchema>;
+
 export const TotpDisableInputSchema = z.object({
   password: z.string().min(1),
   code: z

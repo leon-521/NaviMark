@@ -173,7 +173,11 @@ export function createApp() {
         }
       }
 
-      const html = injectSpaMetaTags(cachedIndexHtml, { title, description });
+      const html = injectSpaMetaTags(cachedIndexHtml, {
+        title,
+        description,
+        faviconUrl: site.faviconUrl ?? site.logoUrl,
+      });
       return c.html(html);
     });
   }

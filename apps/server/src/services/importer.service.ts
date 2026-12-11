@@ -1,10 +1,11 @@
-import type { ParsedImportBookmark, ParsedImportGroup } from '@navimark/shared';
+import type { ImportFormat, ParsedImportBookmark, ParsedImportGroup } from '@navimark/shared';
 import { isSafeHttpUrl } from '@navimark/shared';
 import * as cheerio from 'cheerio';
 
 export interface ParsedImportBundle {
   groups: ParsedImportGroup[];
   bookmarks: ParsedImportBookmark[];
+  detectedFormat?: string;
 }
 
 function escapeHtmlAttr(value: string): string {
@@ -188,7 +189,329 @@ export function parseNaviMarkJson(rawJson: string): ParsedImportBundle {
     });
   }
 
-  return { groups: groupsOut, bookmarks: bookmarksOut };
+  return { groups: groupsOut, bookmarks: bookmarksOut, detectedFormat: 'navimark_json' };
+}
+
+/**
+ * RFC-4180 CSV 解析器（兼容带引号、逗号及字段内换行）
+ */
+function parseCsvRows(rawCsv: string): string[][] {
+  const text = rawCsv.replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"' && field.length === 0) {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && text[i + 1] === '\n') i += 1;
+      row.push(field);
+      if (row.some((cell) => cell.trim() !== '')) rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+  row.push(field);
+  if (row.some((cell) => cell.trim() !== '')) rows.push(row);
+  return rows;
+}
+
+/**
+ * 解析 Raindrop.io 导出的标准 CSV（列：url, title, note, excerpt, tags, folder, ...）
+ */
+export function parseRaindropCsv(rawCsv: string): ParsedImportBundle {
+  const rows = parseCsvRows(rawCsv);
+  if (rows.length < 2) {
+    return { groups: [], bookmarks: [], detectedFormat: 'raindrop_csv' };
+  }
+
+  const headers = rows[0]!.map((h) => h.trim().toLowerCase());
+  const idx = (names: string[]) => headers.findIndex((h) => names.includes(h));
+
+  const urlIdx = idx(['url', 'link', 'href']);
+  const titleIdx = idx(['title', 'name']);
+  const noteIdx = idx(['note', 'notes']);
+  const excerptIdx = idx(['excerpt', 'description', 'summary']);
+  const tagsIdx = idx(['tags', 'tag']);
+  const folderIdx = idx(['folder', 'collection', 'group', 'category']);
+
+  if (urlIdx < 0) {
+    throw new Error('CSV 缺少 url 列，请确认是 Raindrop.io 或标准书签 CSV 导出文件');
+  }
+
+  const groupSet = new Map<string, ParsedImportGroup>();
+  const bookmarksOut: ParsedImportBookmark[] = [];
+
+  const registerGroup = (name: string, parentName: string | null) => {
+    const key = `${parentName ?? ''}::${name}`;
+    if (!groupSet.has(key)) {
+      groupSet.set(key, { name, parentName, visibility: 'private' });
+    }
+  };
+
+  for (const r of rows.slice(1)) {
+    const rawUrl = r[urlIdx]?.trim() ?? '';
+    if (!rawUrl || !isSafeHttpUrl(rawUrl)) continue;
+    const title = (titleIdx >= 0 ? r[titleIdx]?.trim() : '') || rawUrl;
+    const description = (excerptIdx >= 0 ? r[excerptIdx]?.trim() : '') || null;
+    const notes = (noteIdx >= 0 ? r[noteIdx]?.trim() : '') || null;
+    const rawTags = tagsIdx >= 0 ? (r[tagsIdx] ?? '') : '';
+    const tags = rawTags
+      .split(/[,，;]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const rawFolder = (folderIdx >= 0 ? r[folderIdx]?.trim() : '') || '';
+    const parts = rawFolder
+      .split('/')
+      .map((s) => s.trim())
+      .filter((s) => s && s.toLowerCase() !== 'unsorted');
+
+    let parentGroupName: string | null = null;
+    let groupName: string | null = null;
+    if (parts.length === 1) {
+      groupName = parts[0]!;
+      registerGroup(groupName, null);
+    } else if (parts.length >= 2) {
+      parentGroupName = parts[0]!;
+      groupName = parts.slice(1).join(' / ');
+      registerGroup(parentGroupName, null);
+      registerGroup(groupName, parentGroupName);
+    }
+
+    bookmarksOut.push({
+      title,
+      urlWan: rawUrl,
+      urlLan: null,
+      description,
+      notes,
+      groupName,
+      parentGroupName,
+      tags,
+      visibility: 'inherit',
+    });
+  }
+
+  return {
+    groups: [...groupSet.values()],
+    bookmarks: bookmarksOut,
+    detectedFormat: 'raindrop_csv',
+  };
+}
+
+/**
+ * 解析 Sun-Panel 导出的 JSON 配置（兼容 icons / itemIconGroupList 格式，保留内外网双链路）
+ */
+export function parseSunPanelJson(rawJson: string): ParsedImportBundle {
+  const parsed = JSON.parse(rawJson) as {
+    icons?: unknown;
+    itemIconGroupList?: unknown;
+  } | null;
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Sun-Panel JSON 顶层结构无效');
+  }
+
+  const groupSet = new Map<string, ParsedImportGroup>();
+  const bookmarksOut: ParsedImportBookmark[] = [];
+
+  const groupsRaw = Array.isArray(parsed.icons)
+    ? parsed.icons
+    : Array.isArray(parsed.itemIconGroupList)
+      ? parsed.itemIconGroupList
+      : [];
+
+  for (const rawGrp of groupsRaw) {
+    if (!rawGrp || typeof rawGrp !== 'object') continue;
+    const grp = rawGrp as Record<string, unknown>;
+    const grpName =
+      (typeof grp.title === 'string'
+        ? grp.title
+        : typeof grp.name === 'string'
+          ? grp.name
+          : ''
+      ).trim() || null;
+    if (grpName && !groupSet.has(grpName)) {
+      groupSet.set(grpName, { name: grpName, parentName: null, visibility: 'private' });
+    }
+    const items = Array.isArray(grp.children)
+      ? grp.children
+      : Array.isArray(grp.itemIcons)
+        ? grp.itemIcons
+        : [];
+    for (const rawItem of items) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const item = rawItem as Record<string, unknown>;
+      const rawUrl = typeof item.url === 'string' ? item.url.trim() : '';
+      const rawLanUrl = typeof item.lanUrl === 'string' ? item.lanUrl.trim() : '';
+      const safeWan = rawUrl && isSafeHttpUrl(rawUrl) ? rawUrl : null;
+      const safeLan = rawLanUrl && isSafeHttpUrl(rawLanUrl) ? rawLanUrl : null;
+      if (!safeWan && !safeLan) continue;
+      const rawTitle = typeof item.title === 'string' ? item.title.trim() : '';
+      const rawDesc = typeof item.description === 'string' ? item.description.trim() : '';
+      bookmarksOut.push({
+        title: rawTitle || safeWan || safeLan || 'Untitled',
+        urlWan: safeWan,
+        urlLan: safeLan,
+        description: rawDesc || null,
+        groupName: grpName,
+        parentGroupName: null,
+        tags: [],
+        visibility: 'inherit',
+      });
+    }
+  }
+
+  return {
+    groups: [...groupSet.values()],
+    bookmarks: bookmarksOut,
+    detectedFormat: 'sunpanel_json',
+  };
+}
+
+interface PintreeNode {
+  type?: string;
+  title?: string;
+  name?: string;
+  url?: string;
+  description?: string;
+  children?: PintreeNode[];
+}
+
+/**
+ * 解析 Pintree 导出的树形书签 JSON（type: "folder" | "link"，自动折叠至最多 2 级分组）
+ */
+export function parsePintreeJson(rawJson: string): ParsedImportBundle {
+  const parsed = JSON.parse(rawJson) as unknown;
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Pintree JSON 顶层结构无效');
+  }
+  const roots = Array.isArray(parsed) ? parsed : [parsed];
+
+  const groupSet = new Map<string, ParsedImportGroup>();
+  const bookmarksOut: ParsedImportBookmark[] = [];
+
+  const registerGroup = (name: string, parentName: string | null) => {
+    const key = `${parentName ?? ''}::${name}`;
+    if (!groupSet.has(key)) {
+      groupSet.set(key, { name, parentName, visibility: 'private' });
+    }
+  };
+
+  const MAX_DEPTH = 32;
+  const walk = (nodes: unknown[], stack: string[], depth: number) => {
+    if (depth > MAX_DEPTH) return;
+    for (const rawNode of nodes) {
+      if (!rawNode || typeof rawNode !== 'object') continue;
+      const node = rawNode as PintreeNode;
+      const nodeUrl = typeof node.url === 'string' ? node.url.trim() : '';
+      const nodeTitle = (
+        typeof node.title === 'string' ? node.title : typeof node.name === 'string' ? node.name : ''
+      ).trim();
+      const nodeDesc = typeof node.description === 'string' ? node.description.trim() : '';
+
+      if (node.type === 'folder' || (Array.isArray(node.children) && !nodeUrl)) {
+        const isRootShell = ['书签栏', 'Bookmarks bar', 'Bookmarks', 'Other Bookmarks'].includes(
+          nodeTitle,
+        );
+        const nextStack = !nodeTitle || isRootShell ? stack : [...stack, nodeTitle];
+        if (nextStack.length === 1) {
+          registerGroup(nextStack[0]!, null);
+        } else if (nextStack.length >= 2) {
+          registerGroup(nextStack[0]!, null);
+          registerGroup(nextStack.slice(1).join(' / '), nextStack[0]!);
+        }
+        if (Array.isArray(node.children)) walk(node.children, nextStack, depth + 1);
+      } else if (nodeUrl && isSafeHttpUrl(nodeUrl)) {
+        const parentGroupName = stack.length >= 2 ? stack[0]! : null;
+        const groupName =
+          stack.length === 0 ? null : stack.length === 1 ? stack[0]! : stack.slice(1).join(' / ');
+        bookmarksOut.push({
+          title: nodeTitle || nodeUrl,
+          urlWan: nodeUrl,
+          urlLan: null,
+          description: nodeDesc || null,
+          groupName,
+          parentGroupName,
+          tags: [],
+          visibility: 'inherit',
+        });
+      }
+    }
+  };
+
+  walk(roots, [], 0);
+  return {
+    groups: [...groupSet.values()],
+    bookmarks: bookmarksOut,
+    detectedFormat: 'pintree_json',
+  };
+}
+
+/**
+ * 统一导入解析入口：自动识别 Netscape HTML / NaviMark JSON / Raindrop CSV / Sun-Panel JSON / Pintree JSON
+ */
+export function parseImportContent(
+  content: string,
+  format: ImportFormat = 'auto',
+): ParsedImportBundle {
+  const trimmed = content.trim();
+  if (format === 'html') {
+    return { ...parseNetscapeHtml(trimmed), detectedFormat: 'netscape_html' };
+  }
+  if (format === 'csv' || format === 'raindrop_csv') {
+    return parseRaindropCsv(trimmed);
+  }
+  if (format === 'sunpanel_json') {
+    return parseSunPanelJson(trimmed);
+  }
+  if (format === 'pintree_json') {
+    return parsePintreeJson(trimmed);
+  }
+
+  // 优先识别 JSON 结构，避免内容中含 `<a ` / `<meta` 文本被误判为 HTML
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    const obj = JSON.parse(trimmed) as Record<string, unknown> | unknown[];
+    if (Array.isArray(obj)) {
+      return parsePintreeJson(trimmed);
+    }
+    if (obj && typeof obj === 'object') {
+      if ('icons' in obj || 'itemIconGroupList' in obj) {
+        return parseSunPanelJson(trimmed);
+      }
+      if ('type' in obj && 'children' in obj) {
+        return parsePintreeJson(trimmed);
+      }
+    }
+    return parseNaviMarkJson(trimmed);
+  }
+
+  // 完整锚定 HTML 文档头，避免 CSV 文本内容含 HTML 标签片段时误判
+  if (format === 'auto' && /^(?:<!doctype|<!--|<html|<dl|<dt|<meta|<title|<h1)/i.test(trimmed)) {
+    return { ...parseNetscapeHtml(trimmed), detectedFormat: 'netscape_html' };
+  }
+
+  // 非 HTML 且非 JSON，尝试作为 Raindrop / 标准 CSV 解析
+  return parseRaindropCsv(trimmed);
 }
 
 /**

@@ -1,14 +1,25 @@
-import type { ImportPreviewResult, PrivateBookmarkDTO } from '@navimark/shared';
+import type { ImportFormat, ImportPreviewResult, PrivateBookmarkDTO } from '@navimark/shared';
 import { Badge, Button, Switch } from '@navimark/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { apiRequest } from '../../../lib/api-client.js';
 
+const FORMAT_LABELS: Record<string, string> = {
+  netscape_html: '浏览器 Netscape HTML',
+  navimark_json: 'NaviMark JSON 备份',
+  raindrop_csv: 'Raindrop.io CSV',
+  sunpanel_json: 'Sun-Panel JSON',
+  pintree_json: 'Pintree JSON',
+  html: 'Netscape HTML',
+  json: 'JSON',
+  csv: 'CSV',
+};
+
 export function TransferTrashPanel() {
   const queryClient = useQueryClient();
   const [content, setContent] = useState('');
-  const [format, setFormat] = useState<'html' | 'json'>('html');
+  const [format, setFormat] = useState<ImportFormat>('auto');
   const [deduplicate, setDeduplicate] = useState(true);
   const [preview, setPreview] = useState<ImportPreviewResult | null>(null);
   const [importDoneMsg, setImportDoneMsg] = useState<string | null>(null);
@@ -27,7 +38,7 @@ export function TransferTrashPanel() {
   };
 
   const previewMutation = useMutation({
-    mutationFn: (payload: { format: 'html' | 'json'; content: string; deduplicate: boolean }) =>
+    mutationFn: (payload: { format: ImportFormat; content: string; deduplicate: boolean }) =>
       apiRequest<ImportPreviewResult>('/api/v1/transfer/import/preview', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -80,7 +91,14 @@ export function TransferTrashPanel() {
   const handleFile = async (file: File | null) => {
     if (!file) return;
     const text = await file.text();
-    const fmt = file.name.toLowerCase().endsWith('.json') ? 'json' : 'html';
+    const lower = file.name.toLowerCase();
+    const fmt: ImportFormat = lower.endsWith('.csv')
+      ? 'csv'
+      : lower.endsWith('.json')
+        ? 'json'
+        : lower.endsWith('.html') || lower.endsWith('.htm')
+          ? 'html'
+          : 'auto';
     setFormat(fmt);
     setContent(text);
     previewMutation.mutate({ format: fmt, content: text, deduplicate });
@@ -94,7 +112,8 @@ export function TransferTrashPanel() {
           <div>
             <h2 className="text-sm font-semibold text-[var(--nm-text)]">书签导入与无锁定导出</h2>
             <p className="text-xs text-[var(--nm-text-3)]">
-              兼容浏览器标准 Netscape HTML 书签文件与 NaviMark 完整 JSON 备份
+              自动识别浏览器 Netscape HTML、NaviMark JSON、Raindrop.io CSV、Sun-Panel JSON 与
+              Pintree JSON
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -120,7 +139,7 @@ export function TransferTrashPanel() {
             <Upload className="h-4 w-4 stroke-[1.5] text-[var(--nm-text-3)]" />
             <input
               type="file"
-              accept=".html,.htm,.json"
+              accept=".html,.htm,.json,.csv"
               onChange={(e) => handleFile(e.target.files?.[0] ?? null)}
               className="cursor-pointer text-xs text-[var(--nm-text-2)] file:mr-3 file:rounded-md file:border-0 file:bg-[var(--nm-raised)] file:px-3 file:py-1 file:text-xs file:text-[var(--nm-text)]"
             />
@@ -134,9 +153,14 @@ export function TransferTrashPanel() {
         {preview ? (
           <div className="space-y-3 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)]/40 p-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium text-[var(--nm-text)]">
-                导入预览：{preview.groupCount} 个分组 · 共 {preview.totalBookmarks} 条（预计新增{' '}
-                {preview.newBookmarkCount}，重复 {preview.duplicateCount}）
+              <span className="flex flex-wrap items-center gap-2 font-medium text-[var(--nm-text)]">
+                <span>
+                  导入预览：{preview.groupCount} 个分组 · 共 {preview.totalBookmarks} 条（预计新增{' '}
+                  {preview.newBookmarkCount}，重复 {preview.duplicateCount}）
+                </span>
+                <Badge active>
+                  {FORMAT_LABELS[preview.detectedFormat ?? preview.format] ?? preview.format}
+                </Badge>
               </span>
               <Button
                 variant="primary"

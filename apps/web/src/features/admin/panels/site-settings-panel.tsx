@@ -1,8 +1,10 @@
 import type { PublicSiteConfigDTO, SiteAccessMode, ThemeMode, ViewMode } from '@navimark/shared';
 import { Button, Input, Select } from '@navimark/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link2, Loader2, Plus, Trash2, Upload } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../../lib/api-client.js';
+import { applyDocumentFavicon } from '../../../lib/site-branding.js';
 import { THEME_PALETTES } from '../../theme/theme-switcher.js';
 
 export function SiteSettingsPanel() {
@@ -12,6 +14,7 @@ export function SiteSettingsPanel() {
     siteSubtitle: '',
     siteUrl: '',
     logoUrl: null,
+    faviconUrl: null,
     accessMode: 'dual',
     defaultTheme: 'dark',
     defaultViewMode: 'card',
@@ -21,6 +24,10 @@ export function SiteSettingsPanel() {
     socialLinks: [],
   });
   const [savedNotice, setSavedNotice] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadingField, setUploadingField] = useState<'logoUrl' | 'faviconUrl' | null>(null);
+  const [socialDraftLabel, setSocialDraftLabel] = useState('');
+  const [socialDraftUrl, setSocialDraftUrl] = useState('');
 
   const settingsQuery = useQuery({
     queryKey: ['admin-settings'],
@@ -29,9 +36,53 @@ export function SiteSettingsPanel() {
 
   useEffect(() => {
     if (settingsQuery.data?.site) {
-      setForm(settingsQuery.data.site);
+      setForm({
+        ...settingsQuery.data.site,
+        faviconUrl: settingsQuery.data.site.faviconUrl ?? null,
+        socialLinks: settingsQuery.data.site.socialLinks ?? [],
+      });
     }
   }, [settingsQuery.data]);
+
+  const handleUploadBrandAsset = async (field: 'logoUrl' | 'faviconUrl', file: File | null) => {
+    if (!file) return;
+    setUploadError(null);
+    setUploadingField(field);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/v1/ops/upload/asset?kind=favicons', {
+        method: 'POST',
+        credentials: 'include',
+        body: fd,
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        data?: { url: string };
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.data?.url) {
+        throw new Error(json.error?.message ?? `上传失败 (HTTP ${res.status})`);
+      }
+      setForm((prev) => ({ ...prev, [field]: json.data!.url }));
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : '图片上传失败');
+    } finally {
+      setUploadingField(null);
+    }
+  };
+
+  const addSocialLink = () => {
+    const label = socialDraftLabel.trim();
+    const url = socialDraftUrl.trim();
+    if (!label || !url) return;
+    setForm((prev) => ({
+      ...prev,
+      socialLinks: [...prev.socialLinks, { label, url }],
+    }));
+    setSocialDraftLabel('');
+    setSocialDraftUrl('');
+  };
 
   const saveMutation = useMutation({
     mutationFn: () =>
@@ -39,7 +90,8 @@ export function SiteSettingsPanel() {
         method: 'PUT',
         body: JSON.stringify(form),
       }),
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
+      applyDocumentFavicon(saved.faviconUrl ?? saved.logoUrl);
       setSavedNotice(true);
       setTimeout(() => setSavedNotice(false), 2000);
       await Promise.all([
@@ -100,6 +152,157 @@ export function SiteSettingsPanel() {
             value={form.siteSubtitle}
             onChange={(e) => setForm({ ...form, siteSubtitle: e.target.value })}
           />
+        </div>
+
+        {/* 站点 Logo 与浏览器 Favicon 本地上传 (PRD 3.5.5 & 3.6.2) */}
+        <div className="grid grid-cols-1 gap-4 rounded-xl border border-[var(--nm-border)] bg-[var(--nm-raised)]/35 p-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <span className="block text-xs font-medium text-[var(--nm-text-2)]">
+              站点 Logo（显示在首页与后台左上角）
+            </span>
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[var(--nm-border)] bg-[var(--nm-surface)] text-xs font-semibold font-mono-num">
+                {form.logoUrl ? (
+                  <img src={form.logoUrl} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  (form.siteName.trim().slice(0, 1) || 'N').toUpperCase()
+                )}
+              </span>
+              <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-surface)] px-3 text-xs text-[var(--nm-text)] hover:border-[var(--nm-border-strong)]">
+                {uploadingField === 'logoUrl' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5 stroke-[1.5]" />
+                )}
+                <span>上传 Logo</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml,.ico"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleUploadBrandAsset('logoUrl', e.target.files?.[0] ?? null);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {form.logoUrl ? (
+                <button
+                  type="button"
+                  onClick={() => setForm((prev) => ({ ...prev, logoUrl: null }))}
+                  className="cursor-pointer text-[11px] text-[var(--nm-text-3)] hover:text-[var(--nm-negative)]"
+                >
+                  恢复首字
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <span className="block text-xs font-medium text-[var(--nm-text-2)]">
+              浏览器标签页 Favicon（留空自动复用 Logo）
+            </span>
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[var(--nm-border)] bg-[var(--nm-surface)] text-[11px] text-[var(--nm-text-3)]">
+                {form.faviconUrl ? (
+                  <img src={form.faviconUrl} alt="" className="h-6 w-6 object-contain" />
+                ) : (
+                  'ICO'
+                )}
+              </span>
+              <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-surface)] px-3 text-xs text-[var(--nm-text)] hover:border-[var(--nm-border-strong)]">
+                {uploadingField === 'faviconUrl' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5 stroke-[1.5]" />
+                )}
+                <span>上传 Favicon</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon,.ico"
+                  className="hidden"
+                  onChange={(e) => {
+                    void handleUploadBrandAsset('faviconUrl', e.target.files?.[0] ?? null);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {form.faviconUrl ? (
+                <button
+                  type="button"
+                  onClick={() => setForm((prev) => ({ ...prev, faviconUrl: null }))}
+                  className="cursor-pointer text-[11px] text-[var(--nm-text-3)] hover:text-[var(--nm-negative)]"
+                >
+                  清除
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          {uploadError ? (
+            <p className="text-xs text-[var(--nm-negative)] sm:col-span-2">{uploadError}</p>
+          ) : null}
+        </div>
+
+        {/* 公开页社交链接配置 (PRD 3.5.5) */}
+        <div className="space-y-2.5 rounded-xl border border-[var(--nm-border)] bg-[var(--nm-raised)]/35 p-4">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--nm-text-2)]">
+            <Link2 className="h-3.5 w-3.5 stroke-[1.5] text-[var(--nm-accent)]" />
+            <span>公开页社交链接（展示在主页页脚，支持 GitHub / Blog / X / mailto: 邮箱）</span>
+          </div>
+          {form.socialLinks.length > 0 ? (
+            <div className="space-y-1.5">
+              {form.socialLinks.map((item, idx) => (
+                <div
+                  key={`${item.label}-${idx}`}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-surface)] px-3 py-1.5 text-xs"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="shrink-0 font-medium text-[var(--nm-text)]">{item.label}</span>
+                    <span className="truncate text-[var(--nm-text-3)] font-mono-num">
+                      {item.url}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`移除 ${item.label}`}
+                    onClick={() =>
+                      setForm((prev) => ({
+                        ...prev,
+                        socialLinks: prev.socialLinks.filter((_, i) => i !== idx),
+                      }))
+                    }
+                    className="cursor-pointer text-[var(--nm-text-3)] hover:text-[var(--nm-negative)]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[140px_1fr_auto]">
+            <Input
+              value={socialDraftLabel}
+              onChange={(e) => setSocialDraftLabel(e.target.value)}
+              placeholder="名称（如 GitHub）"
+              className="h-8 text-xs"
+            />
+            <Input
+              value={socialDraftUrl}
+              onChange={(e) => setSocialDraftUrl(e.target.value)}
+              placeholder="https://github.com/yourname 或 mailto:hi@example.com"
+              className="h-8 font-mono-num text-xs"
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={!socialDraftLabel.trim() || !socialDraftUrl.trim()}
+              onClick={addSocialLink}
+            >
+              <Plus className="h-3.5 w-3.5 stroke-[1.5]" />
+              添加链接
+            </Button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -195,6 +398,12 @@ export function SiteSettingsPanel() {
             />
           </div>
         </div>
+
+        {saveMutation.isError ? (
+          <p className="text-xs text-[var(--nm-negative)]">
+            {saveMutation.error instanceof Error ? saveMutation.error.message : '保存失败'}
+          </p>
+        ) : null}
 
         <div className="flex items-center gap-3 pt-2">
           <Button type="submit" variant="primary" disabled={saveMutation.isPending}>

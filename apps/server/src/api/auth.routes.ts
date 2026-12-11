@@ -31,6 +31,40 @@ import {
   sha256Hex,
   verifyPassword,
 } from '../services/crypto.service.js';
+import { notifyEventBackground } from '../services/notification.service.js';
+
+const MAX_LOGIN_FAILURE_IPS = 10_000;
+const loginFailureWindow = new Map<string, number[]>();
+
+function recordLoginFailureAndAlert(ip: string, username: string) {
+  const now = Date.now();
+  if (loginFailureWindow.size >= MAX_LOGIN_FAILURE_IPS) {
+    for (const [k, list] of loginFailureWindow.entries()) {
+      const alive = list.filter((ts) => now - ts < 10 * 60_000);
+      if (alive.length === 0) loginFailureWindow.delete(k);
+      else loginFailureWindow.set(k, alive);
+    }
+    while (loginFailureWindow.size >= MAX_LOGIN_FAILURE_IPS) {
+      const oldest = loginFailureWindow.keys().next().value;
+      if (!oldest) break;
+      loginFailureWindow.delete(oldest);
+    }
+  }
+  const recent = (loginFailureWindow.get(ip) ?? []).filter((ts) => now - ts < 10 * 60_000);
+  recent.push(now);
+  loginFailureWindow.set(ip, recent);
+  if (recent.length >= 3) {
+    notifyEventBackground(
+      'authFailure',
+      {
+        title: '管理员登录异常告警',
+        body: `来源 IP ${ip} 在 10 分钟内连续尝试登录账号「${username}」失败 ${recent.length} 次，请留意是否遭遇密码试探。`,
+        severity: 'warn',
+      },
+      ip,
+    );
+  }
+}
 
 export const authRoutes = new Hono<{ Variables: AppVariables }>();
 
@@ -39,6 +73,7 @@ authRoutes.post('/login', rateLimitMiddleware({ max: 10, windowMs: 60_000 }), as
   const user = db.select().from(users).where(eq(users.username, input.username)).get();
 
   if (!user || !(await verifyPassword(user.passwordHash, input.password))) {
+    recordLoginFailureAndAlert(resolveClientIp(c), input.username);
     return c.json(
       {
         ok: false,
@@ -67,6 +102,7 @@ authRoutes.post('/login', rateLimitMiddleware({ max: 10, windowMs: 60_000 }), as
     }
     const plainSecret = decryptSecret(user.totpSecret);
     if (!authenticator.check(input.totpCode, plainSecret)) {
+      recordLoginFailureAndAlert(resolveClientIp(c), input.username);
       return c.json(
         {
           ok: false,
@@ -80,6 +116,8 @@ authRoutes.post('/login', rateLimitMiddleware({ max: 10, windowMs: 60_000 }), as
     }
   }
 
+  const clientIp = resolveClientIp(c);
+  loginFailureWindow.delete(clientIp);
   const { plainToken, tokenHash } = generateOpaqueToken('nms');
   const now = new Date();
   const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000); // 30 天有效期

@@ -2,12 +2,32 @@ import { Button, Input } from '@navimark/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyRound, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ApiRequestError, apiRequest } from '../../lib/api-client.js';
+import { applyDocumentFavicon } from '../../lib/site-branding.js';
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const rawRedirect = searchParams.get('redirect') ?? '';
+  const safeRedirect = (() => {
+    if (
+      !rawRedirect.startsWith('/') ||
+      rawRedirect.startsWith('//') ||
+      rawRedirect.startsWith('/\\') ||
+      /[\r\n\0]/.test(rawRedirect)
+    ) {
+      return '/';
+    }
+    try {
+      const parsed = new URL(rawRedirect, window.location.origin);
+      if (parsed.origin !== window.location.origin || parsed.pathname === '/login') return '/';
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+      return '/';
+    }
+  })();
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
@@ -16,9 +36,13 @@ export function LoginPage() {
   const setupQuery = useQuery({
     queryKey: ['setup-status'],
     queryFn: () =>
-      apiRequest<{ initialized: boolean; siteName?: string; siteSubtitle?: string }>(
-        '/api/v1/setup/status',
-      ),
+      apiRequest<{
+        initialized: boolean;
+        siteName?: string;
+        siteSubtitle?: string;
+        logoUrl?: string | null;
+        faviconUrl?: string | null;
+      }>('/api/v1/setup/status'),
     staleTime: 60_000,
   });
 
@@ -27,6 +51,10 @@ export function LoginPage() {
   useEffect(() => {
     document.title = `登录 — ${siteTitle}`;
   }, [siteTitle]);
+
+  useEffect(() => {
+    applyDocumentFavicon(setupQuery.data?.faviconUrl ?? setupQuery.data?.logoUrl);
+  }, [setupQuery.data?.faviconUrl, setupQuery.data?.logoUrl]);
 
   const loginMutation = useMutation({
     mutationFn: () =>
@@ -40,7 +68,7 @@ export function LoginPage() {
       }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['auth-me'] });
-      navigate('/', { replace: true });
+      navigate(safeRedirect, { replace: true });
     },
     onError: (err) => {
       if (err instanceof ApiRequestError && err.code === 'TOTP_REQUIRED') {

@@ -23,6 +23,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { GlidingNavGroup } from '../../components/gliding-nav-group.js';
 import { apiRequest } from '../../lib/api-client.js';
 import { clearOfflineSnapshot } from '../../lib/offline-sync.js';
+import { SiteBrandBadge, applyDocumentFavicon } from '../../lib/site-branding.js';
 import { ThemeSwitcher } from '../theme/theme-switcher.js';
 import { AiPanel } from './panels/ai-panel.js';
 import { AppearancePanel } from './panels/appearance-panel.js';
@@ -124,18 +125,30 @@ export function AdminConsolePage() {
   const adminSettingsQuery = useQuery({
     queryKey: ['admin-settings'],
     queryFn: () =>
-      apiRequest<{ site: { siteName?: string; siteSubtitle?: string } }>('/api/v1/ops/settings'),
+      apiRequest<{
+        site: {
+          siteName?: string;
+          siteSubtitle?: string;
+          logoUrl?: string | null;
+          faviconUrl?: string | null;
+        };
+      }>('/api/v1/ops/settings'),
     enabled: Boolean(authQuery.data?.authenticated),
     staleTime: 60_000,
   });
 
   const siteTitle = adminSettingsQuery.data?.site?.siteName?.trim() || 'NaviMark';
-  const siteBrandGlyph = siteTitle.slice(0, 1).toUpperCase() || 'N';
+  const siteLogoUrl = adminSettingsQuery.data?.site?.logoUrl ?? null;
+  const siteFaviconUrl = adminSettingsQuery.data?.site?.faviconUrl ?? siteLogoUrl;
   const activeNavMeta = [...CONTENT_NAV, ...SYSTEM_NAV].find((n) => n.id === activeTab);
 
   useEffect(() => {
     document.title = `${activeNavMeta?.label ?? '管理控制台'} — ${siteTitle}`;
   }, [activeNavMeta?.label, siteTitle]);
+
+  useEffect(() => {
+    applyDocumentFavicon(siteFaviconUrl);
+  }, [siteFaviconUrl]);
 
   const logoutMutation = useMutation({
     mutationFn: () => apiRequest('/api/v1/auth/logout', { method: 'POST' }),
@@ -164,9 +177,7 @@ export function AdminConsolePage() {
       <div className="space-y-5 overflow-y-auto pr-1">
         <div className="flex items-center justify-between gap-2 px-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--nm-cta-bg)] text-xs font-semibold text-[var(--nm-cta-text)] font-mono-num">
-              {siteBrandGlyph}
-            </span>
+            <SiteBrandBadge logoUrl={siteLogoUrl} siteName={siteTitle} />
             <span className="truncate text-[15px] font-semibold tracking-tight text-[var(--nm-text)]">
               {siteTitle}
             </span>

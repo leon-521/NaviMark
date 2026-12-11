@@ -104,8 +104,19 @@ export const ChangePasswordInputSchema = z.object({
 });
 export type ChangePasswordInput = z.infer<typeof ChangePasswordInputSchema>;
 
+export const IMPORT_FORMATS = [
+  'auto',
+  'html',
+  'json',
+  'csv',
+  'raindrop_csv',
+  'sunpanel_json',
+  'pintree_json',
+] as const;
+export type ImportFormat = (typeof IMPORT_FORMATS)[number];
+
 export const ImportRequestInputSchema = z.object({
-  format: z.enum(['html', 'json']),
+  format: z.enum(IMPORT_FORMATS).default('auto'),
   content: z
     .string()
     .min(1, '导入文件内容不能为空')
@@ -135,7 +146,8 @@ export interface ParsedImportBookmark {
 }
 
 export interface ImportPreviewResult {
-  format: 'html' | 'json';
+  format: string;
+  detectedFormat?: string;
   groupCount: number;
   totalBookmarks: number;
   duplicateCount: number;

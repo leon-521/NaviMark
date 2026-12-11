@@ -13,11 +13,7 @@ import { db } from '../db/index.js';
 import { bookmarks, groups, searchEngines } from '../db/schema.js';
 import { type AppVariables, requireOwnerMiddleware } from '../middleware/auth.js';
 import { upsertBookmarkFts } from '../services/fts.service.js';
-import {
-  parseNaviMarkJson,
-  parseNetscapeHtml,
-  serializeNetscapeHtml,
-} from '../services/importer.service.js';
+import { parseImportContent, serializeNetscapeHtml } from '../services/importer.service.js';
 import { loadTagMapForBookmarks, syncBookmarkTagNames } from './bookmarks.routes.js';
 
 export const transferRoutes = new Hono<{ Variables: AppVariables }>();
@@ -34,8 +30,22 @@ function loadExistingNormalizedSet(): Set<string> {
 
 transferRoutes.post('/import/preview', async (c) => {
   const input = ImportRequestInputSchema.parse(await c.req.json());
-  const bundle =
-    input.format === 'html' ? parseNetscapeHtml(input.content) : parseNaviMarkJson(input.content);
+  let bundle: ReturnType<typeof parseImportContent>;
+  try {
+    bundle = parseImportContent(input.content, input.format);
+  } catch (err) {
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: API_ERROR_CODES.VALIDATION_ERROR,
+          message:
+            err instanceof Error ? `导入文件解析失败：${err.message}` : '导入文件格式无法解析',
+        },
+      },
+      400,
+    );
+  }
 
   const existingUrls = loadExistingNormalizedSet();
   const seenInBatch = new Set<string>();
@@ -86,7 +96,8 @@ transferRoutes.post('/import/preview', async (c) => {
   }
 
   const result: ImportPreviewResult = {
-    format: input.format,
+    format: bundle.detectedFormat ?? input.format,
+    detectedFormat: bundle.detectedFormat ?? input.format,
     groupCount: groupCounter.size,
     totalBookmarks: bundle.bookmarks.length,
     duplicateCount,
@@ -100,8 +111,22 @@ transferRoutes.post('/import/preview', async (c) => {
 
 transferRoutes.post('/import/commit', async (c) => {
   const input = ImportRequestInputSchema.parse(await c.req.json());
-  const bundle =
-    input.format === 'html' ? parseNetscapeHtml(input.content) : parseNaviMarkJson(input.content);
+  let bundle: ReturnType<typeof parseImportContent>;
+  try {
+    bundle = parseImportContent(input.content, input.format);
+  } catch (err) {
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: API_ERROR_CODES.VALIDATION_ERROR,
+          message:
+            err instanceof Error ? `导入文件解析失败：${err.message}` : '导入文件格式无法解析',
+        },
+      },
+      400,
+    );
+  }
 
   const now = new Date().toISOString();
   const existingGroups = db.select().from(groups).where(isNull(groups.deletedAt)).all();

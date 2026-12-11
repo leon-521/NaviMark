@@ -1,17 +1,18 @@
 import { Icon } from '@iconify/react';
-import type {
-  AiEnrichMetadataOutput,
-  AiHomelabIdentifyOutput,
-  BookmarkVisibility,
-  HealthCheckType,
-  IconType,
-  PrivateBookmarkDTO,
-  PrivateGroupDTO,
+import {
+  type AiEnrichMetadataOutput,
+  type AiHomelabIdentifyOutput,
+  type BookmarkVisibility,
+  type HealthCheckType,
+  type IconType,
+  type PrivateBookmarkDTO,
+  type PrivateGroupDTO,
+  normalizeUrl,
 } from '@navimark/shared';
 import { Badge, Button, Drawer, DrawerContent, Input, Select, Switch } from '@navimark/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bot, Globe, Loader2, RefreshCw, Server, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Bot, Globe, Loader2, RefreshCw, Server, Upload, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiRequestError, apiRequest } from '../../lib/api-client.js';
 
 const PRESET_ICONIFY_ICONS = [
@@ -63,27 +64,62 @@ export function BookmarkDrawer({
   const [healthCheckEnabled, setHealthCheckEnabled] = useState(false);
   const [healthCheckType, setHealthCheckType] = useState<HealthCheckType>('http');
   const [healthIgnoreSsl, setHealthIgnoreSsl] = useState(false);
-  const [duplicateConflict, setDuplicateConflict] = useState<string | null>(null);
+  const [localEditingBookmark, setLocalEditingBookmark] = useState<PrivateBookmarkDTO | null>(null);
+  const [duplicateConflict, setDuplicateConflict] = useState<{
+    message: string;
+    existing: PrivateBookmarkDTO | null;
+  } | null>(null);
+  const [uploadingIcon, setUploadingIcon] = useState(false);
+  const [uploadIconError, setUploadIconError] = useState<string | null>(null);
+  const [autoAiDoneNotice, setAutoAiDoneNotice] = useState<string | null>(null);
+  const drawerSessionRef = useRef(0);
+
+  const activeEditingBookmark = localEditingBookmark ?? editingBookmark;
+
+  const findExistingDuplicate = (rawUrl: string): PrivateBookmarkDTO | null => {
+    const canonical = normalizeUrl(rawUrl.trim());
+    if (!canonical) return null;
+    const wsCached = queryClient.getQueryData<{ bookmarks?: PrivateBookmarkDTO[] }>([
+      'workspace-bootstrap',
+    ]);
+    const adminCached = queryClient.getQueryData<PrivateBookmarkDTO[]>(['admin-bookmarks']);
+    const list = wsCached?.bookmarks ?? adminCached ?? [];
+    return (
+      list.find(
+        (b) =>
+          b.normalizedUrl === canonical ||
+          (b.urlWan && normalizeUrl(b.urlWan) === canonical) ||
+          (b.urlLan && normalizeUrl(b.urlLan) === canonical),
+      ) ?? null
+    );
+  };
 
   useEffect(() => {
-    if (!open) return;
+    drawerSessionRef.current += 1;
+    if (!open) {
+      setLocalEditingBookmark(null);
+      return;
+    }
     setDuplicateConflict(null);
-    if (editingBookmark) {
-      setUrlWan(editingBookmark.urlWan ?? '');
-      setUrlLan(editingBookmark.urlLan ?? '');
-      setTitle(editingBookmark.title);
-      setDescription(editingBookmark.description ?? '');
-      setNotes(editingBookmark.notes ?? '');
-      setGroupId(editingBookmark.groupId ?? '');
-      setIconType(editingBookmark.iconType);
-      setIconValue(editingBookmark.iconValue ?? '');
-      setVisibility(editingBookmark.visibility);
-      setIsPinned(editingBookmark.isPinned);
-      setSortOrder(String(editingBookmark.sortOrder));
-      setTagNames(editingBookmark.tags.map((t) => t.name));
-      setHealthCheckEnabled(editingBookmark.healthCheckEnabled);
-      setHealthCheckType(editingBookmark.healthCheckType);
-      setHealthIgnoreSsl(editingBookmark.healthIgnoreSsl);
+    setUploadIconError(null);
+    setAutoAiDoneNotice(null);
+    const target = localEditingBookmark ?? editingBookmark;
+    if (target) {
+      setUrlWan(target.urlWan ?? '');
+      setUrlLan(target.urlLan ?? '');
+      setTitle(target.title);
+      setDescription(target.description ?? '');
+      setNotes(target.notes ?? '');
+      setGroupId(target.groupId ?? '');
+      setIconType(target.iconType);
+      setIconValue(target.iconValue ?? '');
+      setVisibility(target.visibility);
+      setIsPinned(target.isPinned);
+      setSortOrder(String(target.sortOrder));
+      setTagNames(target.tags.map((t) => t.name));
+      setHealthCheckEnabled(target.healthCheckEnabled);
+      setHealthCheckType(target.healthCheckType);
+      setHealthIgnoreSsl(target.healthIgnoreSsl);
     } else {
       setUrlWan('');
       setUrlLan('');
@@ -102,7 +138,7 @@ export function BookmarkDrawer({
       setHealthIgnoreSsl(false);
     }
     setTagDraft('');
-  }, [open, editingBookmark, defaultGroupId]);
+  }, [open, editingBookmark, localEditingBookmark, defaultGroupId]);
 
   const orderedGroups = useMemo(() => {
     const sorted = [...groups].sort(
@@ -150,45 +186,37 @@ export function BookmarkDrawer({
     });
   };
 
-  const fetchMetaMutation = useMutation({
-    mutationFn: (targetUrl: string) =>
-      apiRequest<{
-        title: string;
-        description: string | null;
-        iconType: 'fetched' | 'letter';
-        iconValue: string | null;
-      }>('/api/v1/ops/metadata/fetch', {
-        method: 'POST',
-        body: JSON.stringify({ url: targetUrl }),
-      }),
-    onSuccess: (meta) => {
-      if (!title.trim() && meta.title) setTitle(meta.title);
-      if (!description.trim() && meta.description) setDescription(meta.description);
-      if (meta.iconValue) {
-        setIconType(meta.iconType);
-        setIconValue(meta.iconValue);
-      }
-    },
-  });
-
   const aiStatusQuery = useQuery({
     queryKey: ['ai-status'],
-    queryFn: () => apiRequest<{ configured: boolean }>('/api/v1/ai/status'),
+    queryFn: () =>
+      apiRequest<{ configured: boolean; autoClassifyMode?: 'suggest' | 'auto' }>(
+        '/api/v1/ai/status',
+      ),
     enabled: open,
     staleTime: 60_000,
   });
 
   const aiClassifyMutation = useMutation({
-    mutationFn: () =>
-      apiRequest<AiEnrichMetadataOutput>('/api/v1/ai/enrich-metadata', {
+    mutationFn: async (override?: {
+      url?: string;
+      title?: string;
+      description?: string | null;
+      sessionId?: number;
+    }) => {
+      const sessionId = override?.sessionId ?? drawerSessionRef.current;
+      const res = await apiRequest<AiEnrichMetadataOutput>('/api/v1/ai/enrich-metadata', {
         method: 'POST',
         body: JSON.stringify({
-          url: urlWan.trim() || urlLan.trim(),
-          title: title.trim() || 'Untitled',
-          description: description.trim() || null,
+          url: override?.url ?? (urlWan.trim() || urlLan.trim()),
+          title: override?.title ?? (title.trim() || 'Untitled'),
+          description:
+            override?.description !== undefined ? override.description : description.trim() || null,
         }),
-      }),
-    onSuccess: (res) => {
+      });
+      return { res, sessionId };
+    },
+    onSuccess: ({ res, sessionId }) => {
+      if (sessionId !== drawerSessionRef.current) return;
       if (res.cleanedTitle) setTitle(res.cleanedTitle);
       if (res.description) setDescription(res.description);
       if (res.suggestedIconify && iconType === 'letter') {
@@ -200,6 +228,52 @@ export function BookmarkDrawer({
       }
       const matchedGrp = matchGroupBySuggestion(res.suggestedGroup);
       if (matchedGrp) setGroupId(matchedGrp.id);
+      setAutoAiDoneNotice(
+        matchedGrp
+          ? `AI 已清洗标题并自动归类到「${matchedGrp.name}」`
+          : 'AI 已完成标题清洗、摘要与标签补全',
+      );
+    },
+  });
+
+  const fetchMetaMutation = useMutation({
+    mutationFn: async (targetUrl: string) => {
+      const sessionId = drawerSessionRef.current;
+      const meta = await apiRequest<{
+        title: string;
+        description: string | null;
+        iconType: 'fetched' | 'letter';
+        iconValue: string | null;
+      }>('/api/v1/ops/metadata/fetch', {
+        method: 'POST',
+        body: JSON.stringify({ url: targetUrl }),
+      });
+      return { meta, sessionId };
+    },
+    onSuccess: ({ meta, sessionId }, targetUrl) => {
+      if (sessionId !== drawerSessionRef.current) return;
+      const nextTitle = !title.trim() && meta.title ? meta.title : title;
+      const nextDesc = !description.trim() && meta.description ? meta.description : description;
+      if (!title.trim() && meta.title) setTitle(meta.title);
+      if (!description.trim() && meta.description) setDescription(meta.description);
+      if (meta.iconValue) {
+        setIconType(meta.iconType);
+        setIconValue(meta.iconValue);
+      }
+      // 遵循 AI 设置中的「自动归档模式 (auto)」：新增抓取完元数据后自动触发 AI 清洗与分类
+      if (
+        !activeEditingBookmark &&
+        aiStatusQuery.data?.configured &&
+        aiStatusQuery.data.autoClassifyMode === 'auto' &&
+        !aiClassifyMutation.isPending
+      ) {
+        aiClassifyMutation.mutate({
+          url: targetUrl,
+          title: nextTitle || targetUrl,
+          description: nextDesc || null,
+          sessionId,
+        });
+      }
     },
   });
 
@@ -263,11 +337,14 @@ export function BookmarkDrawer({
         healthIgnoreSsl,
       };
 
-      if (editingBookmark) {
-        return apiRequest<PrivateBookmarkDTO>(`/api/v1/workspace/bookmarks/${editingBookmark.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify(payload),
-        });
+      if (activeEditingBookmark) {
+        return apiRequest<PrivateBookmarkDTO>(
+          `/api/v1/workspace/bookmarks/${activeEditingBookmark.id}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+          },
+        );
       }
       const query = force ? '?force=true' : '';
       return apiRequest<PrivateBookmarkDTO>(`/api/v1/workspace/bookmarks${query}`, {
@@ -285,10 +362,63 @@ export function BookmarkDrawer({
     },
     onError: (err) => {
       if (err instanceof ApiRequestError && err.code === 'DUPLICATE_BOOKMARK') {
-        setDuplicateConflict(err.message);
+        const existing = findExistingDuplicate(urlWan.trim() || urlLan.trim());
+        setDuplicateConflict({ message: err.message, existing });
       }
     },
   });
+
+  const mergeTagsToExistingMutation = useMutation({
+    mutationFn: async (existing: PrivateBookmarkDTO) => {
+      const mergedTags = [...new Set([...existing.tags.map((t) => t.name), ...tagNames])];
+      return apiRequest<PrivateBookmarkDTO>(`/api/v1/workspace/bookmarks/${existing.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          tagNames: mergedTags,
+          ...(description.trim() && !existing.description
+            ? { description: description.trim() }
+            : {}),
+        }),
+      });
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['workspace-bootstrap'] }),
+        queryClient.invalidateQueries({ queryKey: ['public-bootstrap'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-bookmarks'] }),
+      ]);
+      onOpenChange(false);
+    },
+  });
+
+  const handleUploadBookmarkIcon = async (file: File | null) => {
+    if (!file) return;
+    setUploadIconError(null);
+    setUploadingIcon(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/v1/ops/upload/asset?kind=favicons', {
+        method: 'POST',
+        credentials: 'include',
+        body: fd,
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        data?: { url: string };
+        error?: { message?: string };
+      };
+      if (!res.ok || !json.data?.url) {
+        throw new Error(json.error?.message ?? `上传失败 (HTTP ${res.status})`);
+      }
+      setIconType('upload');
+      setIconValue(json.data.url);
+      setFailedIconSrc(null);
+    } catch (err) {
+      setUploadIconError(err instanceof Error ? err.message : '图标上传失败');
+    } finally {
+      setUploadingIcon(false);
+    }
+  };
 
   const addTag = (raw: string) => {
     const clean = raw.trim().replace(/^#/, '');
@@ -301,7 +431,7 @@ export function BookmarkDrawer({
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent
-        title={editingBookmark ? '编辑书签' : '新增书签'}
+        title={activeEditingBookmark ? '编辑书签' : '新增书签'}
         description="支持公网/内网双链路、自动元数据抓取与独立可见性控制"
       >
         <form
@@ -336,8 +466,21 @@ export function BookmarkDrawer({
               value={urlWan}
               onChange={(e) => setUrlWan(e.target.value)}
               onBlur={() => {
-                if (!editingBookmark && !title.trim() && urlWan.startsWith('http')) {
-                  fetchMetaMutation.mutate(urlWan);
+                const cleanWan = urlWan.trim();
+                if (!activeEditingBookmark && cleanWan.startsWith('http')) {
+                  const dup = findExistingDuplicate(cleanWan);
+                  if (dup) {
+                    const grpName = groups.find((g) => g.id === dup.groupId)?.name ?? '杂物箱';
+                    setDuplicateConflict({
+                      message: `该网址已收藏于「${grpName}」中的「${dup.title}」`,
+                      existing: dup,
+                    });
+                    return;
+                  }
+                  setDuplicateConflict(null);
+                  if (!title.trim()) {
+                    fetchMetaMutation.mutate(cleanWan);
+                  }
                 }
               }}
               placeholder="https://example.com"
@@ -346,9 +489,36 @@ export function BookmarkDrawer({
           </div>
 
           {duplicateConflict ? (
-            <div className="rounded-lg border border-[var(--nm-accent)] bg-[var(--nm-accent-soft)] p-3 text-xs">
-              <p className="font-medium text-[var(--nm-accent-ink)]">{duplicateConflict}</p>
-              <div className="mt-2 flex items-center gap-2">
+            <div className="space-y-2 rounded-lg border border-[var(--nm-accent)] bg-[var(--nm-accent-soft)] p-3 text-xs">
+              <p className="font-medium text-[var(--nm-accent-ink)]">{duplicateConflict.message}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                {duplicateConflict.existing ? (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="primary"
+                      onClick={() => {
+                        setLocalEditingBookmark(duplicateConflict.existing);
+                        setDuplicateConflict(null);
+                      }}
+                    >
+                      查看/编辑现有
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={mergeTagsToExistingMutation.isPending}
+                      onClick={() =>
+                        duplicateConflict.existing &&
+                        mergeTagsToExistingMutation.mutate(duplicateConflict.existing)
+                      }
+                    >
+                      {mergeTagsToExistingMutation.isPending ? '合并中...' : '合并新标签到现有'}
+                    </Button>
+                  </>
+                ) : null}
                 <Button
                   type="button"
                   size="sm"
@@ -470,33 +640,58 @@ export function BookmarkDrawer({
                 </div>
               </div>
             ) : (
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--nm-border)] bg-[var(--nm-surface)] text-xs font-mono-num">
-                  {(iconType === 'fetched' || iconType === 'upload') &&
-                  iconValue &&
-                  failedIconSrc !== iconValue ? (
-                    <img
-                      src={iconValue}
-                      alt=""
-                      onError={() => setFailedIconSrc(iconValue)}
-                      className="h-4 w-4 object-contain"
+              <div className="space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--nm-border)] bg-[var(--nm-surface)] text-xs font-mono-num">
+                    {(iconType === 'fetched' || iconType === 'upload') &&
+                    iconValue &&
+                    failedIconSrc !== iconValue ? (
+                      <img
+                        src={iconValue}
+                        alt=""
+                        onError={() => setFailedIconSrc(iconValue)}
+                        className="h-4 w-4 object-contain"
+                      />
+                    ) : (
+                      (iconType === 'letter' ? iconValue : title)
+                        .trim()
+                        .slice(0, 1)
+                        .toUpperCase() ||
+                      title.trim().slice(0, 1).toUpperCase() || (
+                        <Globe className="h-4 w-4 stroke-[1.5]" />
+                      )
+                    )}
+                  </span>
+                  <Input
+                    value={iconValue}
+                    onChange={(e) => setIconValue(e.target.value)}
+                    placeholder={
+                      iconType === 'fetched' || iconType === 'upload'
+                        ? '/assets/favicons/...'
+                        : '首字或缩写'
+                    }
+                  />
+                  <label className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-surface)] px-2.5 text-xs text-[var(--nm-text)] hover:border-[var(--nm-border-strong)]">
+                    {uploadingIcon ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5 stroke-[1.5]" />
+                    )}
+                    <span>上传</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon,.ico"
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleUploadBookmarkIcon(e.target.files?.[0] ?? null);
+                        e.target.value = '';
+                      }}
                     />
-                  ) : (
-                    (iconType === 'letter' ? iconValue : title).trim().slice(0, 1).toUpperCase() ||
-                    title.trim().slice(0, 1).toUpperCase() || (
-                      <Globe className="h-4 w-4 stroke-[1.5]" />
-                    )
-                  )}
-                </span>
-                <Input
-                  value={iconValue}
-                  onChange={(e) => setIconValue(e.target.value)}
-                  placeholder={
-                    iconType === 'fetched' || iconType === 'upload'
-                      ? '/assets/favicons/...'
-                      : '首字或缩写'
-                  }
-                />
+                  </label>
+                </div>
+                {uploadIconError ? (
+                  <p className="text-[11px] text-[var(--nm-negative)]">{uploadIconError}</p>
+                ) : null}
               </div>
             )}
           </div>
@@ -513,7 +708,7 @@ export function BookmarkDrawer({
                     (!urlWan.startsWith('http') && !urlLan.startsWith('http')) ||
                     aiClassifyMutation.isPending
                   }
-                  onClick={() => aiClassifyMutation.mutate()}
+                  onClick={() => aiClassifyMutation.mutate(undefined)}
                   className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[var(--nm-accent-ink)] hover:underline disabled:opacity-40"
                 >
                   <Bot className="h-3 w-3 stroke-[1.5]" />
@@ -527,6 +722,9 @@ export function BookmarkDrawer({
               onChange={(e) => setDescription(e.target.value)}
               placeholder="简短说明用途（公开页可见）"
             />
+            {autoAiDoneNotice ? (
+              <p className="mt-1 text-[11px] text-[var(--nm-accent-ink)]">{autoAiDoneNotice}</p>
+            ) : null}
           </div>
 
           <div>
@@ -668,7 +866,11 @@ export function BookmarkDrawer({
               取消
             </Button>
             <Button type="submit" variant="primary" disabled={saveMutation.isPending}>
-              {saveMutation.isPending ? '正在保存...' : editingBookmark ? '保存修改' : '确认添加'}
+              {saveMutation.isPending
+                ? '正在保存...'
+                : activeEditingBookmark
+                  ? '保存修改'
+                  : '确认添加'}
             </Button>
           </div>
         </form>

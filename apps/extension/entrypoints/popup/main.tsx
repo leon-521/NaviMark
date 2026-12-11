@@ -21,10 +21,12 @@ import {
   Server,
   Share2,
 } from 'lucide-react';
-import { StrictMode, useCallback, useEffect, useMemo, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../assets/extension.css';
 import {
+  readCachedAiAutoClassifyMode,
+  readCachedAiConfigured,
   readCachedBookmarks,
   readCachedGroups,
   readCachedSiteConfig,
@@ -121,6 +123,8 @@ function PopupApp() {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiFeedback, setAiFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const userEditedRef = useRef(false);
+  const savedOnceRef = useRef(false);
 
   // 多标签页一键收纳（Session 整理）状态
   const [windowTabs, setWindowTabs] = useState<WindowTabItem[]>([]);
@@ -268,7 +272,8 @@ function PopupApp() {
           return;
         }
 
-        // 新书签：自动识别内/外网分流填入对应地址槽
+        // 新书签：应用扩展默认可见性并自动识别内/外网分流填入对应地址槽
+        setVisibility(extSettings.defaultVisibility ?? 'inherit');
         setTitle(activeTab?.title ?? '');
         setDetectedNet(isLan ? 'lan' : 'wan');
         if (isLan) {
@@ -280,15 +285,31 @@ function PopupApp() {
           setUrlLan('');
         }
 
-        // 1) 秒级从当前页面 DOM 提取实时简介描述与高清图标（支持登录态及内网页面）
+        // 1) 秒级从当前页面 DOM 提取实时简介描述、高清图标与页面选中文字（自动带入备注：PRD 3.1.2）
+        let extractedTitle = activeTab?.title ?? '';
+        let extractedDesc = '';
         if (activeTab?.id) {
           try {
             const domMeta = (await browser.tabs.sendMessage(activeTab.id, {
               type: 'EXTRACT_PAGE_META',
-            })) as { title?: string; description?: string; faviconUrl?: string } | undefined;
-            if (domMeta?.title && !activeTab.title) setTitle(domMeta.title);
-            if (domMeta?.description) setDescription(domMeta.description);
+            })) as
+              | {
+                  title?: string;
+                  description?: string;
+                  faviconUrl?: string;
+                  selectedText?: string;
+                }
+              | undefined;
+            if (domMeta?.title && !activeTab.title) {
+              extractedTitle = domMeta.title;
+              setTitle(domMeta.title);
+            }
+            if (domMeta?.description) {
+              extractedDesc = domMeta.description;
+              setDescription(domMeta.description);
+            }
             if (domMeta?.faviconUrl) setTabFaviconPreview(domMeta.faviconUrl);
+            if (domMeta?.selectedText) setNotes(domMeta.selectedText);
           } catch {
             // 受限页面或尚未注入 content script 时自动忽略
           }
@@ -297,6 +318,64 @@ function PopupApp() {
         // 2) 自动调用服务端抓取并本地化保存 Favicon 与缺失描述
         if (extSettings.apiToken) {
           fetchServerMetadata(tabUrl);
+
+          // 3) 若后台 AI 引擎开启了「自动归档模式 (auto)」，弹窗打开时自动清洗标题并归类
+          const [aiConfigured, aiAutoMode] = await Promise.all([
+            readCachedAiConfigured(),
+            readCachedAiAutoClassifyMode(),
+          ]);
+          if (aiConfigured && aiAutoMode === 'auto') {
+            setAiLoading(true);
+            try {
+              const base = extSettings.serverUrl.replace(/\/+$/, '');
+              const res = await fetch(`${base}/api/v1/ai/enrich-metadata`, {
+                method: 'POST',
+                headers: {
+                  'content-type': 'application/json',
+                  authorization: `Bearer ${extSettings.apiToken}`,
+                },
+                body: JSON.stringify({
+                  url: tabUrl,
+                  title: extractedTitle || tabUrl,
+                  description: extractedDesc || null,
+                }),
+              });
+              const json = (await res.json().catch(() => ({}))) as {
+                data?: AiEnrichMetadataOutput;
+              };
+              if (res.ok && json.data && !userEditedRef.current && !savedOnceRef.current) {
+                const latestGroups = await readCachedGroups();
+                if (json.data.cleanedTitle) setTitle(json.data.cleanedTitle);
+                if (json.data.description) setDescription(json.data.description);
+                if (json.data.suggestedIconify) {
+                  setIconType((prev) => {
+                    if (prev === 'letter') {
+                      setIconValue(json.data!.suggestedIconify);
+                      return 'iconify';
+                    }
+                    return prev;
+                  });
+                }
+                if (json.data.suggestedTags.length > 0) {
+                  setTagsText(json.data.suggestedTags.join(', '));
+                }
+                const matched = matchGroupBySuggestion(
+                  latestGroups.length > 0 ? latestGroups : cachedGrps,
+                  json.data.suggestedGroup,
+                );
+                if (matched) setGroupId(matched.id);
+                setAiFeedback(
+                  matched
+                    ? `AI 自动归档已启用：已清洗标题并归类到「${matched.name}」`
+                    : 'AI 自动归档已启用：已完成标题清洗与补全',
+                );
+              }
+            } catch {
+              // 静默忽略自动 AI 失败，不影响手动收藏
+            } finally {
+              setAiLoading(false);
+            }
+          }
         }
       }
     })();
@@ -508,6 +587,7 @@ function PopupApp() {
       if (resJson.data) {
         setExistingMatch(resJson.data);
       }
+      savedOnceRef.current = true;
       setStatus('saved');
       // 立即刷新扩展本地缓存，保证打开新标签页立刻可见
       browser.runtime.sendMessage({ type: 'PULL_LATEST_SNAPSHOT' }).catch(() => {});
@@ -699,7 +779,11 @@ function PopupApp() {
             <div className="min-w-0 flex-1 space-y-1">
               <Input
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  userEditedRef.current = true;
+                  setTitle(e.target.value);
+                  if (status === 'saved') setStatus('idle');
+                }}
                 placeholder="网页或服务标题"
                 className="h-8 text-xs font-medium"
               />

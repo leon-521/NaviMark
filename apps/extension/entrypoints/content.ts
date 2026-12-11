@@ -37,7 +37,9 @@ export default defineContentScript({
         pickIconHref('link[rel~="icon" i]') ||
         `${location.origin}/favicon.ico`;
 
-      sendResponse({ title, description, faviconUrl: iconHref });
+      const selectedText = (window.getSelection()?.toString() ?? '').trim().slice(0, 600);
+
+      sendResponse({ title, description, faviconUrl: iconHref, selectedText });
       return false;
     });
 

@@ -59,6 +59,7 @@ import {
   readOfflineSnapshot,
   useOnlineStatus,
 } from '../../lib/offline-sync.js';
+import { SiteBrandBadge, applyDocumentFavicon } from '../../lib/site-branding.js';
 import { useUiStore } from '../../lib/ui-store.js';
 import { SwitchboardStrip } from '../homelab/switchboard-strip.js';
 import { CommandPalette } from '../search/command-palette.js';
@@ -90,6 +91,8 @@ export function UnifiedHomePage() {
   const [groupByCategory, setGroupByCategory] = useState(true);
   const [perCategoryLimit, setPerCategoryLimit] = useState<number>(8);
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
+  const [renderedSectionLimit, setRenderedSectionLimit] = useState(8);
+  const loadMoreSectionsRef = useRef<HTMLDivElement | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [extGuideOpen, setExtGuideOpen] = useState(false);
   const isMobileViewport = useMediaQuery('(max-width: 767px)');
@@ -224,6 +227,10 @@ export function UnifiedHomePage() {
     const sub = siteConfig?.siteSubtitle?.trim();
     document.title = sub ? `${name} — ${sub}` : name;
   }, [siteConfig?.siteName, siteConfig?.siteSubtitle]);
+
+  useEffect(() => {
+    applyDocumentFavicon(siteConfig?.faviconUrl ?? siteConfig?.logoUrl);
+  }, [siteConfig?.faviconUrl, siteConfig?.logoUrl]);
 
   useEffect(() => {
     if (!appearance) return;
@@ -611,8 +618,30 @@ export function UnifiedHomePage() {
   };
 
   const siteTitle = siteConfig?.siteName?.trim() || 'NaviMark';
-  const siteBrandGlyph = siteTitle.slice(0, 1).toUpperCase() || 'N';
   const useMobileTileLayout = isMobileViewport && viewMode !== 'list';
+
+  // 海量分组渐进按需挂载（避免 content-visibility: auto 裁切弹窗/提示框与拖拽卡片：PRD 7.1）
+  const hasMoreSectionsToMount =
+    selectedGroupId === 'all' &&
+    !selectedTag &&
+    groupByCategory &&
+    categorizedSections.length > renderedSectionLimit;
+
+  useEffect(() => {
+    if (!hasMoreSectionsToMount || typeof IntersectionObserver === 'undefined') return;
+    const node = loadMoreSectionsRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setRenderedSectionLimit((prev) => prev + 8);
+        }
+      },
+      { rootMargin: '400px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMoreSectionsToMount]);
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
@@ -620,9 +649,7 @@ export function UnifiedHomePage() {
       <div className="shrink-0 space-y-4 pb-4">
         <div className="flex items-center justify-between px-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--nm-cta-bg)] text-xs font-semibold text-[var(--nm-cta-text)] font-mono-num">
-              {siteBrandGlyph}
-            </span>
+            <SiteBrandBadge logoUrl={siteConfig?.logoUrl} siteName={siteTitle} />
             <span className="truncate text-[15px] font-semibold tracking-tight text-[var(--nm-text)]">
               {siteTitle}
             </span>
@@ -1444,7 +1471,7 @@ export function UnifiedHomePage() {
                   </div>
                 ) : selectedGroupId === 'all' && !selectedTag && groupByCategory ? (
                   <div className="space-y-6">
-                    {categorizedSections.map((section) => {
+                    {categorizedSections.slice(0, renderedSectionLimit).map((section) => {
                       const isExpanded = Boolean(expandedCategories[section.id]);
                       const hasOverflow = section.items.length > perCategoryLimit;
                       const visibleItems = isExpanded
@@ -1626,6 +1653,21 @@ export function UnifiedHomePage() {
                         </div>
                       );
                     })}
+                    {hasMoreSectionsToMount ? (
+                      <div
+                        ref={loadMoreSectionsRef}
+                        className="flex items-center justify-center py-2 text-xs text-[var(--nm-text-3)]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setRenderedSectionLimit((prev) => prev + 12)}
+                          className="cursor-pointer rounded-lg border border-dashed border-[var(--nm-border)] px-4 py-1.5 hover:border-[var(--nm-border-strong)] hover:text-[var(--nm-text)]"
+                        >
+                          加载更多分组（剩余 {categorizedSections.length - renderedSectionLimit}{' '}
+                          个）
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
                 ) : (
                   <DndContext
@@ -1726,6 +1768,31 @@ export function UnifiedHomePage() {
             <span>
               {siteConfig?.footerText?.trim() || `© ${new Date().getFullYear()} ${siteTitle}`}
             </span>
+            {(siteConfig?.socialLinks ?? []).length > 0 ? (
+              <>
+                <span aria-hidden="true" className="opacity-45">
+                  ·
+                </span>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  {(siteConfig?.socialLinks ?? []).map((item, idx) => {
+                    const isMailto = /^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(item.url);
+                    const safeHref = isMailto ? item.url : sanitizeHttpUrl(item.url);
+                    if (safeHref === '#') return null;
+                    return (
+                      <a
+                        key={`${item.label}-${idx}`}
+                        href={safeHref}
+                        target={isMailto ? undefined : '_blank'}
+                        rel={isMailto ? undefined : 'noopener noreferrer'}
+                        className="transition-colors duration-[180ms] hover:text-[var(--nm-text)]"
+                      >
+                        {item.label}
+                      </a>
+                    );
+                  })}
+                </div>
+              </>
+            ) : null}
             {siteConfig?.icpNumber?.trim() ? (
               <>
                 <span aria-hidden="true" className="opacity-45">
@@ -1813,6 +1880,7 @@ export function UnifiedHomePage() {
         bookmarks={searchableBookmarks}
         engines={publicBootstrapQuery.data?.searchEngines}
         isOwnerView={effectiveOwnerView}
+        openInNewTab={appearance?.openInNewTab ?? true}
         onRecordClick={recordClick}
       />
 

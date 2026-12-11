@@ -1,4 +1,5 @@
 import {
+  type BookmarkVisibility,
   type PrivateBookmarkDTO,
   type PrivateGroupDTO,
   type PublicSiteConfigDTO,
@@ -14,6 +15,7 @@ export interface ExtensionConnectionSettings {
   enableNewTabOverride: boolean;
   lanProbeUrl: string;
   themePreference: ThemeMode | 'follow_site';
+  defaultVisibility: BookmarkVisibility;
 }
 
 export interface SyncMappingRecord {
@@ -38,6 +40,7 @@ export const DEFAULT_EXT_SETTINGS: ExtensionConnectionSettings = {
   enableNewTabOverride: true,
   lanProbeUrl: '',
   themePreference: 'follow_site',
+  defaultVisibility: 'inherit',
 };
 
 export async function readExtSettings(): Promise<ExtensionConnectionSettings> {
@@ -70,6 +73,11 @@ export async function readCachedSiteConfig(): Promise<PublicSiteConfigDTO | null
 export async function readCachedAiConfigured(): Promise<boolean> {
   const stored = await browser.storage.local.get('nm_cached_ai_configured');
   return Boolean(stored.nm_cached_ai_configured);
+}
+
+export async function readCachedAiAutoClassifyMode(): Promise<'suggest' | 'auto'> {
+  const stored = await browser.storage.local.get('nm_cached_ai_auto_mode');
+  return stored.nm_cached_ai_auto_mode === 'auto' ? 'auto' : 'suggest';
 }
 
 export async function readExtActiveRoute(): Promise<'lan' | 'wan'> {

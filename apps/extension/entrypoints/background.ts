@@ -1,6 +1,7 @@
 import {
   type PublicSiteConfigDTO,
   type SyncPullResponseDTO,
+  isLanHostname,
   isSafeHttpUrl,
 } from '@navimark/shared';
 import { runBrowserBookmarkSync } from '../lib/bookmark-sync.js';
@@ -16,6 +17,96 @@ function escapeOmniboxXml(raw: string): string {
 }
 
 export default defineBackground(() => {
+  // 注册浏览器右键快捷收藏菜单（兼容 Chrome MV3 与 Firefox Promise API：PRD 3.1.2）
+  const registerContextMenus = async () => {
+    try {
+      await browser.contextMenus.removeAll();
+      browser.contextMenus.create({
+        id: 'navimark-save-page',
+        title: '收藏当前页面到 NaviMark',
+        contexts: ['page', 'selection'],
+      });
+      browser.contextMenus.create({
+        id: 'navimark-save-link',
+        title: '收藏此链接到 NaviMark',
+        contexts: ['link'],
+      });
+    } catch {
+      // ignore if contextMenus unavailable
+    }
+  };
+
+  browser.runtime.onInstalled.addListener(() => {
+    void registerContextMenus();
+  });
+  browser.runtime.onStartup?.addListener(() => {
+    void registerContextMenus();
+  });
+
+  const flashActionBadge = async (text: string, color: string, tabId?: number) => {
+    const actionApi =
+      browser.action ??
+      (browser as unknown as { browserAction?: typeof browser.action }).browserAction;
+    if (!actionApi) return;
+    await actionApi.setBadgeBackgroundColor({ color, ...(tabId ? { tabId } : {}) }).catch(() => {});
+    await actionApi.setBadgeText({ text, ...(tabId ? { tabId } : {}) }).catch(() => {});
+    setTimeout(() => {
+      actionApi.setBadgeText({ text: '', ...(tabId ? { tabId } : {}) }).catch(() => {});
+    }, 2500);
+  };
+
+  browser.contextMenus.onClicked.addListener(async (info, tab) => {
+    const targetUrl =
+      info.menuItemId === 'navimark-save-link' ? info.linkUrl : (info.pageUrl ?? tab?.url);
+    if (!targetUrl || !isSafeHttpUrl(targetUrl)) return;
+
+    const settings = await readExtSettings();
+    if (!settings.apiToken || !isSafeHttpUrl(settings.serverUrl)) {
+      browser.runtime.openOptionsPage();
+      return;
+    }
+
+    const base = settings.serverUrl.replace(/\/+$/, '');
+    const rawTitle =
+      info.menuItemId === 'navimark-save-link'
+        ? info.selectionText?.trim() || targetUrl
+        : tab?.title?.trim() || targetUrl;
+    const notes = info.selectionText?.trim()?.slice(0, 600) || null;
+
+    // 自动识别内网/局域网链接并路由至 urlLan，防止私网地址误写入公开字段 urlWan
+    let isLan = false;
+    try {
+      isLan = isLanHostname(new URL(targetUrl).hostname);
+    } catch {
+      isLan = false;
+    }
+
+    try {
+      const res = await fetch(`${base}/api/v1/workspace/bookmarks`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${settings.apiToken}`,
+        },
+        body: JSON.stringify({
+          title: rawTitle.slice(0, 180),
+          urlWan: isLan ? null : targetUrl,
+          urlLan: isLan ? targetUrl : null,
+          notes,
+          visibility: isLan ? 'private' : (settings.defaultVisibility ?? 'inherit'),
+        }),
+      });
+      const badgeText = res.ok ? '✓' : res.status === 409 ? '已存' : '!';
+      const badgeColor = res.ok ? '#15803d' : res.status === 409 ? '#d97706' : '#dc2626';
+      await flashActionBadge(badgeText, badgeColor, tab?.id);
+      if (res.ok) {
+        void pullIncrementalUpdates();
+      }
+    } catch {
+      await flashActionBadge('!', '#dc2626', tab?.id);
+    }
+  });
+
   // 仅当定时任务不存在时注册每 5 分钟后台静默增量同步，避免 SW 每次唤醒重置倒计时
   browser.alarms.get('navimark-incremental-sync').then((existing) => {
     if (!existing) {
@@ -223,10 +314,14 @@ async function pullIncrementalUpdates(options?: {
       () => null,
     );
     if (aiRes?.ok) {
-      const aiJson = (await aiRes.json()) as { ok?: boolean; data?: { configured?: boolean } };
+      const aiJson = (await aiRes.json()) as {
+        ok?: boolean;
+        data?: { configured?: boolean; autoClassifyMode?: 'suggest' | 'auto' };
+      };
       if (aiJson.ok) {
         await browser.storage.local.set({
           nm_cached_ai_configured: Boolean(aiJson.data?.configured),
+          nm_cached_ai_auto_mode: aiJson.data?.autoClassifyMode === 'auto' ? 'auto' : 'suggest',
         });
       }
     }

@@ -5,6 +5,7 @@ import { Lock, Share2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiRequestError, apiRequest } from '../../lib/api-client.js';
+import { applyDocumentFavicon } from '../../lib/site-branding.js';
 import { BookmarkIndexCard } from '../bookmarks/bookmark-index-card.js';
 
 function useMediaQuery(query: string): boolean {
@@ -31,9 +32,13 @@ export function ShareGroupPage() {
   const setupQuery = useQuery({
     queryKey: ['setup-status'],
     queryFn: () =>
-      apiRequest<{ initialized: boolean; siteName?: string; siteSubtitle?: string }>(
-        '/api/v1/setup/status',
-      ),
+      apiRequest<{
+        initialized: boolean;
+        siteName?: string;
+        siteSubtitle?: string;
+        logoUrl?: string | null;
+        faviconUrl?: string | null;
+      }>('/api/v1/setup/status'),
     staleTime: 60_000,
   });
 
@@ -53,6 +58,10 @@ export function ShareGroupPage() {
     const grpName = shareQuery.data?.group.name;
     document.title = grpName ? `${grpName} — ${siteTitle}` : `专题分享 — ${siteTitle}`;
   }, [shareQuery.data?.group.name, siteTitle]);
+
+  useEffect(() => {
+    applyDocumentFavicon(setupQuery.data?.faviconUrl ?? setupQuery.data?.logoUrl);
+  }, [setupQuery.data?.faviconUrl, setupQuery.data?.logoUrl]);
 
   const verifyMutation = useMutation({
     mutationFn: () =>

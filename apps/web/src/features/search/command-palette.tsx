@@ -33,11 +33,13 @@ export function CommandPalette({
   bookmarks,
   engines = DEFAULT_SEARCH_ENGINES,
   isOwnerView,
+  openInNewTab = true,
   onRecordClick,
 }: {
   bookmarks: SearchableBookmarkItem[];
   engines?: readonly SearchEnginePreset[];
   isOwnerView: boolean;
+  openInNewTab?: boolean;
   onRecordClick?: (id: string) => void;
 }) {
   const { commandPaletteOpen, setCommandPaletteOpen, activeRoute } = useUiStore();
@@ -182,7 +184,11 @@ export function CommandPalette({
     setCommandPaletteOpen(false);
   };
 
-  const openBookmarkItem = (bm: SearchableBookmarkItem, invertRoute = false) => {
+  const openBookmarkItem = (
+    bm: SearchableBookmarkItem,
+    invertRoute = false,
+    forceNewTab = false,
+  ) => {
     const targetUrl = resolveBookmarkTargetUrl(
       bm,
       isOwnerView ? activeRoute : 'wan',
@@ -190,7 +196,11 @@ export function CommandPalette({
     );
     onRecordClick?.(bm.id);
     if (targetUrl !== '#') {
-      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      if (forceNewTab || openInNewTab) {
+        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      } else {
+        window.location.assign(targetUrl);
+      }
     }
     setCommandPaletteOpen(false);
   };
@@ -273,6 +283,11 @@ export function CommandPalette({
               return;
             }
             const currentBm = mergedResults.find((m) => m.bm.id === selectedValue)?.bm;
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && currentBm) {
+              e.preventDefault();
+              openBookmarkItem(currentBm, e.shiftKey && isOwnerView, true);
+              return;
+            }
             if (e.key === 'Enter' && e.shiftKey && isOwnerView && currentBm) {
               e.preventDefault();
               openBookmarkItem(currentBm, true);
@@ -462,6 +477,9 @@ export function CommandPalette({
               </span>
               <span>
                 <Keycap>↵</Keycap> 打开
+              </span>
+              <span>
+                <Keycap>⌘↵</Keycap> 新标签
               </span>
               {isOwnerView ? (
                 <span>

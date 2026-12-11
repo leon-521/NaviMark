@@ -1,4 +1,4 @@
-import { type ThemeMode, isSafeHttpUrl } from '@navimark/shared';
+import { type BookmarkVisibility, type ThemeMode, isSafeHttpUrl } from '@navimark/shared';
 import { Badge, Button, Input, Select, Switch } from '@navimark/ui';
 import { AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
 import { StrictMode, useEffect, useState } from 'react';
@@ -80,6 +80,8 @@ function OptionsApp() {
         'nm_cached_groups',
         'nm_cached_site',
         'nm_cached_lan_probe_url',
+        'nm_cached_ai_configured',
+        'nm_cached_ai_auto_mode',
       ]);
       browser.runtime
         .sendMessage({ type: 'PULL_LATEST_SNAPSHOT', forceFull: true })
@@ -288,6 +290,23 @@ function OptionsApp() {
               ))}
             </optgroup>
             <option value="system">跟随操作系统</option>
+          </Select>
+        </div>
+
+        <div>
+          <label htmlFor="ext-default-vis" className="mb-1 block text-xs text-[var(--nm-text-2)]">
+            快捷收藏默认可见性（右键收藏与 Popup 新建书签时生效）
+          </label>
+          <Select
+            id="ext-default-vis"
+            value={form.defaultVisibility}
+            onChange={(e) =>
+              setForm({ ...form, defaultVisibility: e.target.value as BookmarkVisibility })
+            }
+          >
+            <option value="inherit">跟随所属分组（推荐）</option>
+            <option value="private">强制私密（防止误公开）</option>
+            <option value="public">公开展示</option>
           </Select>
         </div>
 

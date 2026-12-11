@@ -10,6 +10,7 @@ import {
   probeBookmarkHealth,
 } from '../services/health-checker.service.js';
 import { runLinkRotScan } from '../services/link-rot.service.js';
+import { notifyEventBackground } from '../services/notification.service.js';
 
 let healthJob: Cron | null = null;
 let backupJob: Cron | null = null;
@@ -50,6 +51,18 @@ async function runHealthProbeCycle(): Promise<void> {
         })
         .where(eq(bookmarks.id, bm.id))
         .run();
+
+      if (debounced.status === 'down' && bm.healthStatus !== 'down') {
+        notifyEventBackground(
+          'healthDown',
+          {
+            title: `服务离线告警：${bm.title}`,
+            body: `检测地址：${url}\n状态已连续失败并转为离线，请检查目标服务或网络连通性。`,
+            severity: 'error',
+          },
+          bm.id,
+        );
+      }
     }
   } finally {
     healthProbeRunning = false;
@@ -78,6 +91,15 @@ export function startBackgroundJobs(): void {
   backupJob = new Cron('30 3 * * *', () => {
     createSqliteBackupSnapshot().catch((err) => {
       console.error('[navimark:backup-job] failed:', err);
+      notifyEventBackground(
+        'backupFailure',
+        {
+          title: '定时数据库备份失败',
+          body: `SQLite 快照备份异常：${err instanceof Error ? err.message : String(err)}`,
+          severity: 'error',
+        },
+        'nightly-backup',
+      );
     });
   });
 

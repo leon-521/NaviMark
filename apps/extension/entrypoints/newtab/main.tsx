@@ -86,9 +86,13 @@ function useMediaQuery(query: string): boolean {
 }
 
 function resolveAssetUrl(serverUrl: string, iconValue: string): string {
-  if (/^https?:\/\//i.test(iconValue)) return iconValue;
+  const trimmed = iconValue.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (!trimmed.startsWith('/assets/') || trimmed.startsWith('//') || trimmed.includes('..')) {
+    return '';
+  }
   const base = serverUrl.replace(/\/+$/, '');
-  return `${base}${iconValue.startsWith('/') ? '' : '/'}${iconValue}`;
+  return `${base}${trimmed}`;
 }
 
 function ExtIconSocket({
@@ -486,11 +490,37 @@ function NewTabApp() {
   );
   const siteTitle = siteConfig?.siteName?.trim() || 'NaviMark';
   const siteBrandGlyph = Array.from(siteTitle)[0]?.toUpperCase() || 'N';
+  const siteLogoUrl = siteConfig?.logoUrl
+    ? resolveAssetUrl(settings.serverUrl, siteConfig.logoUrl)
+    : null;
+  const siteFaviconUrl = siteConfig?.faviconUrl
+    ? resolveAssetUrl(settings.serverUrl, siteConfig.faviconUrl)
+    : siteLogoUrl;
+  const [failedLogoSrc, setFailedLogoSrc] = useState<string | null>(null);
 
   useEffect(() => {
     const subtitle = siteConfig?.siteSubtitle?.trim();
     document.title = subtitle ? `${siteTitle} — ${subtitle}` : `${siteTitle} 启动台`;
   }, [siteTitle, siteConfig?.siteSubtitle]);
+
+  useEffect(() => {
+    const existing = document.querySelector<HTMLLinkElement>(
+      'link[rel="icon"][data-nm-dynamic="1"]',
+    );
+    if (!siteFaviconUrl) {
+      existing?.remove();
+      return;
+    }
+    let link = existing ?? document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      link.setAttribute('data-nm-dynamic', '1');
+      document.head.appendChild(link);
+    }
+    link.setAttribute('data-nm-dynamic', '1');
+    link.href = siteFaviconUrl;
+  }, [siteFaviconUrl]);
 
   const selectTheme = async (pref: ThemeMode | 'follow_site') => {
     const next = { ...settings, themePreference: pref };
@@ -735,9 +765,20 @@ function NewTabApp() {
       <div className="shrink-0 space-y-4 pb-3">
         <div className="flex items-center justify-between gap-2 px-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--nm-cta-bg)] text-xs font-semibold text-[var(--nm-cta-text)] font-mono-num">
-              {siteBrandGlyph}
-            </span>
+            {siteLogoUrl && failedLogoSrc !== siteLogoUrl ? (
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[var(--nm-border)] bg-[var(--nm-surface)]">
+                <img
+                  src={siteLogoUrl}
+                  alt={siteTitle}
+                  onError={() => setFailedLogoSrc(siteLogoUrl)}
+                  className="h-full w-full object-cover"
+                />
+              </span>
+            ) : (
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--nm-cta-bg)] text-xs font-semibold text-[var(--nm-cta-text)] font-mono-num">
+                {siteBrandGlyph}
+              </span>
+            )}
             <span className="truncate text-[15px] font-semibold tracking-tight text-[var(--nm-text)]">
               {siteTitle}
             </span>
@@ -1724,6 +1765,31 @@ function NewTabApp() {
             <span>
               {siteConfig?.footerText?.trim() || `© ${new Date().getFullYear()} ${siteTitle}`}
             </span>
+            {(siteConfig?.socialLinks ?? []).length > 0 ? (
+              <>
+                <span aria-hidden="true" className="opacity-45">
+                  ·
+                </span>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  {(siteConfig?.socialLinks ?? []).map((item, idx) => {
+                    const isMailto = /^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(item.url);
+                    const isHttp = /^https?:\/\//i.test(item.url);
+                    if (!isMailto && !isHttp) return null;
+                    return (
+                      <a
+                        key={`${item.label}-${idx}`}
+                        href={item.url}
+                        target={isMailto ? undefined : '_blank'}
+                        rel={isMailto ? undefined : 'noopener noreferrer'}
+                        className="hover:text-[var(--nm-text)]"
+                      >
+                        {item.label}
+                      </a>
+                    );
+                  })}
+                </div>
+              </>
+            ) : null}
             {siteConfig?.icpNumber?.trim() ? (
               <>
                 <span aria-hidden="true" className="opacity-45">

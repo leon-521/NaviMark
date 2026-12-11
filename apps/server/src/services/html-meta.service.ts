@@ -12,19 +12,28 @@ function escapeHtml(raw: string): string {
  */
 export function injectSpaMetaTags(
   rawHtml: string,
-  meta: { title: string; description: string },
+  meta: { title: string; description: string; faviconUrl?: string | null },
 ): string {
   const safeTitle = escapeHtml(meta.title);
   const safeDesc = escapeHtml(meta.description);
 
-  const ogTags = [
+  const headTags = [
     `<meta name="description" content="${safeDesc}" />`,
     `<meta property="og:title" content="${safeTitle}" />`,
     `<meta property="og:description" content="${safeDesc}" />`,
     `<meta property="og:type" content="website" />`,
-  ].join('\n    ');
+  ];
+  const rawIcon = meta.faviconUrl?.trim();
+  const isSafeIcon =
+    Boolean(rawIcon) &&
+    ((rawIcon!.startsWith('/assets/') && !rawIcon!.startsWith('//') && !rawIcon!.includes('..')) ||
+      /^https?:\/\//i.test(rawIcon!));
+  if (isSafeIcon && rawIcon) {
+    const safeIcon = escapeHtml(rawIcon);
+    headTags.push(`<link rel="icon" data-nm-dynamic="1" href="${safeIcon}" />`);
+  }
 
   return rawHtml
     .replace(/<title>.*?<\/title>/i, () => `<title>${safeTitle}</title>`)
-    .replace('</head>', () => `    ${ogTags}\n  </head>`);
+    .replace('</head>', () => `    ${headTags.join('\n    ')}\n  </head>`);
 }

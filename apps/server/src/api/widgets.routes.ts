@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   API_ERROR_CODES,
@@ -497,19 +498,40 @@ export async function saveUploadedImageAsset(
   fileBuffer: Buffer,
   kind: 'wallpapers' | 'favicons',
 ): Promise<string> {
-  const fileName = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.webp`;
   const targetDir = kind === 'wallpapers' ? env.wallpapersDir : env.faviconsDir;
-  const outputPath = path.join(targetDir, fileName);
+  await fs.promises.mkdir(targetDir, { recursive: true });
+  const baseName = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+  const webpFileName = `${baseName}.webp`;
+  const outputPath = path.join(targetDir, webpFileName);
 
-  const pipeline = sharp(fileBuffer);
-  if (kind === 'favicons') {
-    await pipeline.resize(128, 128, { fit: 'contain' }).webp({ quality: 88 }).toFile(outputPath);
-  } else {
-    await pipeline
-      .resize(2560, 1440, { fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 82 })
-      .toFile(outputPath);
+  try {
+    const pipeline = sharp(fileBuffer);
+    if (kind === 'favicons') {
+      await pipeline
+        .resize(128, 128, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+        .webp({ quality: 90 })
+        .toFile(outputPath);
+    } else {
+      await pipeline
+        .resize(2560, 1440, { fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 82 })
+        .toFile(outputPath);
+    }
+    return `/assets/${kind}/${webpFileName}`;
+  } catch (err) {
+    // 兼容多帧原生 .ico 图标文件直接持久化
+    const isIcoMagic =
+      kind === 'favicons' &&
+      fileBuffer.length <= 512 * 1024 &&
+      fileBuffer[0] === 0x00 &&
+      fileBuffer[1] === 0x00 &&
+      fileBuffer[2] === 0x01 &&
+      fileBuffer[3] === 0x00;
+    if (isIcoMagic) {
+      const icoFileName = `${baseName}.ico`;
+      await fs.promises.writeFile(path.join(targetDir, icoFileName), fileBuffer);
+      return `/assets/${kind}/${icoFileName}`;
+    }
+    throw err;
   }
-
-  return `/assets/${kind}/${fileName}`;
 }

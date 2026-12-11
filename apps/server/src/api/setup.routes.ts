@@ -24,6 +24,8 @@ setupRoutes.get('/status', (c) => {
       initialized: isInitialized(),
       siteName: site.siteName,
       siteSubtitle: site.siteSubtitle,
+      logoUrl: site.logoUrl,
+      faviconUrl: site.faviconUrl,
     },
   });
 });

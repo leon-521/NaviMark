@@ -10,7 +10,7 @@ import {
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db } from '../db/index.js';
-import { bookmarkTags, bookmarks } from '../db/schema.js';
+import { bookmarkTags, bookmarks, groups } from '../db/schema.js';
 import { type AppVariables, requireOwnerMiddleware } from '../middleware/auth.js';
 import { removeBookmarkFts, upsertBookmarkFts } from '../services/fts.service.js';
 import {
@@ -212,4 +212,73 @@ governanceRoutes.post('/dead-links/:id/ignore', (c) => {
     .where(eq(bookmarks.id, id))
     .run();
   return c.json({ ok: true, data: { id, ignored: true } });
+});
+
+// ============================================================================
+// 3. 「吃灰书签」长期未访问治理与高频访问统计
+// ============================================================================
+governanceRoutes.get('/stale', (c) => {
+  const rawDays = Number.parseInt(c.req.query('days') ?? '90', 10);
+  const cutoffDays = Number.isFinite(rawDays) ? Math.min(730, Math.max(1, rawDays)) : 90;
+  const includeNeverVisited = c.req.query('includeNeverVisited') !== 'false';
+  const nowMs = Date.now();
+  const cutoffMs = nowMs - cutoffDays * 86_400_000;
+
+  const activeRows = db.select().from(bookmarks).where(isNull(bookmarks.deletedAt)).all();
+  const groupRows = db.select().from(groups).where(isNull(groups.deletedAt)).all();
+  const groupNameMap = new Map(groupRows.map((g) => [g.id, g.name]));
+  const tagMap = loadTagMapForBookmarks(activeRows.map((b) => b.id));
+
+  const staleItems: Array<{
+    bookmark: ReturnType<typeof PrivateBookmarkSchema.parse>;
+    groupName: string;
+    idleDays: number;
+    neverVisited: boolean;
+  }> = [];
+
+  let neverVisitedCount = 0;
+
+  for (const row of activeRows) {
+    const visitedMs = row.lastVisitedAt ? Date.parse(row.lastVisitedAt) : Number.NaN;
+    const createdMs = Date.parse(row.createdAt);
+    const hasVisit = Number.isFinite(visitedMs);
+    if (!hasVisit) neverVisitedCount += 1;
+
+    const isStale = hasVisit
+      ? visitedMs < cutoffMs
+      : includeNeverVisited && Number.isFinite(createdMs) && createdMs < cutoffMs;
+
+    if (isStale) {
+      const refMs = hasVisit ? visitedMs : createdMs;
+      const idleDays = Math.max(1, Math.floor((nowMs - refMs) / 86_400_000));
+      staleItems.push({
+        bookmark: PrivateBookmarkSchema.parse({ ...row, tags: tagMap.get(row.id) ?? [] }),
+        groupName: row.groupId ? (groupNameMap.get(row.groupId) ?? '杂物箱') : '杂物箱',
+        idleDays,
+        neverVisited: !hasVisit,
+      });
+    }
+  }
+
+  staleItems.sort((a, b) => b.idleDays - a.idleDays);
+
+  const topVisited = activeRows
+    .filter((b) => b.clickCount > 0)
+    .sort((a, b) => b.clickCount - a.clickCount)
+    .slice(0, 6)
+    .map((b) => ({
+      bookmark: PrivateBookmarkSchema.parse({ ...b, tags: tagMap.get(b.id) ?? [] }),
+      groupName: b.groupId ? (groupNameMap.get(b.groupId) ?? '杂物箱') : '杂物箱',
+    }));
+
+  return c.json({
+    ok: true,
+    data: {
+      cutoffDays,
+      totalStale: staleItems.length,
+      neverVisitedCount,
+      items: staleItems,
+      topVisited,
+    },
+  });
 });

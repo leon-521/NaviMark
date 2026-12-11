@@ -9,7 +9,7 @@ export default defineConfig({
   manifest: {
     name: 'NaviMark 星标导航助手',
     description: '一键收藏去重、极速新标签页启动台、书签增量同步与地址栏检索',
-    permissions: ['storage', 'tabs', 'bookmarks', 'alarms'],
+    permissions: ['storage', 'tabs', 'bookmarks', 'alarms', 'contextMenus'],
     host_permissions: ['http://*/*', 'https://*/*'],
     omnibox: {
       keyword: 'nm',

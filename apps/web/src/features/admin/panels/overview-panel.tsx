@@ -925,7 +925,7 @@ export function OverviewPanel({
                 </div>
 
                 <div className="flex items-center justify-between border-t border-[var(--nm-border)]/70 pt-1.5 text-[11px] text-[var(--nm-text-3)] font-mono-num">
-                  <span>本地版本：v{versionQuery.data?.currentVersion ?? '0.1.8'}</span>
+                  <span>本地版本：v{versionQuery.data?.currentVersion ?? '0.2.0'}</span>
                   <span>
                     远端最新：
                     {versionQuery.data?.latestVersion

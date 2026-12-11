@@ -34,6 +34,12 @@ import {
   validateTelemetryEndpointUrl,
 } from '../services/homelab-telemetry.service.js';
 import { fetchFaviconForUrl, fetchUrlMetadata } from '../services/metadata-fetcher.service.js';
+import {
+  dispatchNotification,
+  notifyEventBackground,
+  readMaskedNotificationConfig,
+  saveNotificationConfig,
+} from '../services/notification.service.js';
 import { createSqliteBackupSnapshot } from './backups.routes.js';
 import { loadTagMapForBookmarks } from './bookmarks.routes.js';
 import {
@@ -919,7 +925,7 @@ function readLocalAppVersion(): string {
       // try next
     }
   }
-  return '0.1.8';
+  return '0.2.0';
 }
 
 function compareSemver(remote: string, local: string): number {
@@ -1055,6 +1061,17 @@ opsRoutes.get('/version', async (c) => {
   };
 
   const hasUpdate = Boolean(latestVersion && compareSemver(latestVersion, currentVersion) > 0);
+  if (hasUpdate && latestVersion) {
+    notifyEventBackground(
+      'newVersion',
+      {
+        title: `发现新版本 v${latestVersion}`,
+        body: `当前本地运行 v${currentVersion}，GitHub 已发布 v${latestVersion}。\n可在管理后台一键升级或查看更新日志：${releaseUrl ?? PROJECT_REPO_URL}`,
+        severity: 'info',
+      },
+      `v${latestVersion}`,
+    );
+  }
   return c.json({
     ok: true,
     data: {
@@ -1218,4 +1235,52 @@ opsRoutes.post('/upgrade', async (c) => {
     },
     202,
   );
+});
+
+// ============================================================================
+// 10. 异常告警与消息推送通道配置（飞书 / 钉钉 / 企业微信 / Telegram / Bark / Webhook）
+// ============================================================================
+opsRoutes.get('/settings/notifications', (c) => {
+  return c.json({ ok: true, data: readMaskedNotificationConfig() });
+});
+
+opsRoutes.put('/settings/notifications', async (c) => {
+  try {
+    const updated = saveNotificationConfig(await c.req.json());
+    return c.json({ ok: true, data: updated });
+  } catch (err) {
+    if (err instanceof z.ZodError) throw err;
+    const message = err instanceof Error ? err.message : '通知配置校验失败';
+    if (message.startsWith('SSRF_BLOCKED:')) throw err;
+    return c.json({ ok: false, error: { code: API_ERROR_CODES.VALIDATION_ERROR, message } }, 400);
+  }
+});
+
+opsRoutes.post('/notifications/test', async (c) => {
+  try {
+    const result = await dispatchNotification(
+      'test',
+      {
+        title: '通知推送测试成功',
+        body: `来自 NaviMark v${readLocalAppVersion()} 的测试消息，当前告警通道已连通。`,
+        severity: 'info',
+      },
+      { forceTest: true },
+    );
+    return c.json({ ok: true, data: result });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : '测试消息发送失败';
+    const isConfigErr =
+      message.includes('请填写') || message.includes('需要配置') || message.includes('格式非法');
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: isConfigErr ? API_ERROR_CODES.VALIDATION_ERROR : 'NOTIFICATION_FAILED',
+          message,
+        },
+      },
+      isConfigErr ? 400 : 502,
+    );
+  }
 });

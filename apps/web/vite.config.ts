@@ -19,6 +19,15 @@ export default defineConfig({
         background_color: '#141415',
         display: 'standalone',
         start_url: '/',
+        share_target: {
+          action: '/share-target',
+          method: 'GET',
+          params: {
+            title: 'title',
+            text: 'text',
+            url: 'url',
+          },
+        },
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webp}'],
