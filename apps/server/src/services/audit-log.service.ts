@@ -189,20 +189,21 @@ export const auditTrailMiddleware = createMiddleware<{ Variables: AppVariables }
     const method = c.req.method.toUpperCase();
     const reqPath = c.req.path;
     const status = c.res.status;
+    const user = c.get('user');
 
     // 若已由 globalErrorHandler 记录（SSRF 403 或未捕获 500），避免同一请求重复写入两条日志
     if (c.error && (c.error.message.startsWith('SSRF_BLOCKED:') || status >= 500)) {
       return;
     }
 
-    // 跳过高频低价值埋点与无噪声的匿名初始检测
+    // 跳过高频低价值埋点、无噪声的匿名初始检测，以及公网扫描器触发的匿名 404 路由探测噪音
     if (reqPath.endsWith('/click')) return;
     if (method === 'GET' && status < 400) return;
     if (method === 'GET' && reqPath === '/api/v1/public/bootstrap' && status === 401) return;
     if (method === 'GET' && reqPath === '/api/v1/ops/logs' && status < 400) return;
+    if (!user && status === 404) return;
 
     const durationMs = Math.round(performance.now() - start);
-    const user = c.get('user');
     const actor =
       user?.username ?? (reqPath.startsWith('/api/v1/auth/login') ? 'login' : 'anonymous');
     const ipAddress = resolveClientIp(c);

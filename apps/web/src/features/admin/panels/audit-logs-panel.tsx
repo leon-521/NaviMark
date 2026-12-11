@@ -85,7 +85,7 @@ export function AuditLogsPanel() {
   });
 
   const clearMutation = useMutation({
-    mutationFn: (mode: 'older_than_30d' | 'errors_only' | 'all') =>
+    mutationFn: (mode: 'older_than_30d' | 'scanner_404' | 'errors_only' | 'all') =>
       apiRequest('/api/v1/ops/logs', {
         method: 'DELETE',
         body: JSON.stringify({ mode }),
@@ -95,9 +95,11 @@ export function AuditLogsPanel() {
       setNotice(
         mode === 'all'
           ? '已清空全部历史日志。'
-          : mode === 'errors_only'
-            ? '已清理所有错误级别日志。'
-            : '已清理 30 天前的历史日志。',
+          : mode === 'scanner_404'
+            ? '已清理历史匿名 404 扫描探测日志。'
+            : mode === 'errors_only'
+              ? '已清理所有错误级别日志。'
+              : '已清理 30 天前的历史日志。',
       );
       await queryClient.invalidateQueries({ queryKey: ['admin-audit-logs'] });
     },
@@ -125,7 +127,8 @@ export function AuditLogsPanel() {
         <div>
           <h1 className="text-base font-semibold text-[var(--nm-text)]">审查与系统日志</h1>
           <p className="text-xs text-[var(--nm-text-3)]">
-            自动记录后台关键操作审计轨迹、API 异常告警与服务端错误堆栈（最多保留最近 5,000 条）
+            自动记录后台关键操作审计轨迹、API 异常告警与服务端错误堆栈（已自动过滤匿名 404
+            扫描噪音，最多保留最近 5,000 条）
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -148,6 +151,14 @@ export function AuditLogsPanel() {
           >
             <Download className="h-3.5 w-3.5 stroke-[1.5]" />
             导出当前页
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={clearMutation.isPending}
+            onClick={() => clearMutation.mutate('scanner_404')}
+          >
+            清理匿名 404
           </Button>
           <Button
             variant="secondary"

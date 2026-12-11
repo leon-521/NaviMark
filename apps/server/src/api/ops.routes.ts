@@ -871,12 +871,18 @@ opsRoutes.get('/logs', (c) => {
 opsRoutes.delete('/logs', async (c) => {
   const body = z
     .object({
-      mode: z.enum(['older_than_30d', 'errors_only', 'all']).default('older_than_30d'),
+      mode: z
+        .enum(['older_than_30d', 'scanner_404', 'errors_only', 'all'])
+        .default('older_than_30d'),
     })
     .parse(await c.req.json().catch(() => ({})));
 
   if (body.mode === 'all') {
     db.delete(auditLogs).run();
+  } else if (body.mode === 'scanner_404') {
+    db.delete(auditLogs)
+      .where(and(eq(auditLogs.actor, 'anonymous'), eq(auditLogs.statusCode, 404)))
+      .run();
   } else if (body.mode === 'errors_only') {
     db.delete(auditLogs).where(eq(auditLogs.level, 'error')).run();
   } else {
@@ -910,7 +916,7 @@ function readLocalAppVersion(): string {
       // try next
     }
   }
-  return '0.1.6';
+  return '0.1.7';
 }
 
 function compareSemver(remote: string, local: string): number {
