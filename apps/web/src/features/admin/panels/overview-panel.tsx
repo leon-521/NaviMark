@@ -68,6 +68,13 @@ interface BackupSnapshotItem {
   createdAt: string;
 }
 
+interface UpgradeRuntimeState {
+  status: 'idle' | 'running' | 'unchanged' | 'failed';
+  startedAt: string | null;
+  finishedAt: string | null;
+  error: string | null;
+}
+
 interface AppVersionInfo {
   projectName: string;
   repoSlug: string;
@@ -79,11 +86,14 @@ interface AppVersionInfo {
   checkedAt: string;
   checkError: string | null;
   upgradeConfigured: boolean;
+  bootId?: string;
+  upgradeState?: UpgradeRuntimeState;
 }
 
 interface UpgradeTriggerResponse {
   status: 'triggered' | 'upgrading';
   currentVersion: string;
+  bootId?: string;
   backup: BackupSnapshotItem | null;
 }
 
@@ -113,6 +123,13 @@ function formatShortDate(iso: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) return '—';
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatElapsed(sec: number): string {
+  if (sec < 60) return `${sec} 秒`;
+  const min = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return `${min} 分 ${rem} 秒`;
 }
 
 export function OverviewPanel({
@@ -181,7 +198,7 @@ export function OverviewPanel({
   });
 
   const startUpgradePolling = useCallback(
-    (previousVersion: string) => {
+    (previousVersion: string, previousBootId?: string) => {
       stopUpgradeTimers();
       const startedAt = Date.now();
       let sawDisconnect = false;
@@ -193,26 +210,51 @@ export function OverviewPanel({
 
       const poll = async () => {
         const elapsed = Date.now() - startedAt;
-        if (elapsed >= 120_000) {
+        if (elapsed >= 600_000) {
           stopUpgradeTimers();
           setUpgradePhase('timeout');
           setUpgradeMessage(
-            '等待容器重启超时（已超过 120 秒）。新镜像可能仍在拉取中，请稍后手动刷新页面或查看 Watchtower 容器日志。',
+            '等待容器重启超时（已超过 10 分钟）。新镜像可能仍在拉取中或拉取受阻，请稍后手动刷新页面或查看 Watchtower 容器日志。',
           );
           return;
         }
 
         try {
-          const fresh = await apiRequest<AppVersionInfo>('/api/v1/ops/version?refresh=1');
+          // 轮询使用 localOnly=1，仅检测本地容器版本/启动标识与执行器状态，避免高频消耗 GitHub API 限额
+          const fresh = await apiRequest<AppVersionInfo>('/api/v1/ops/version?localOnly=1');
           const versionChanged = fresh.currentVersion !== previousVersion;
-          if (versionChanged || (sawDisconnect && !fresh.hasUpdate)) {
+          const bootChanged = Boolean(
+            previousBootId && fresh.bootId && fresh.bootId !== previousBootId,
+          );
+          if (versionChanged || bootChanged || (sawDisconnect && !fresh.hasUpdate)) {
             stopUpgradeTimers();
-            queryClient.setQueryData(['admin-app-version'], fresh);
+            void queryClient.invalidateQueries({ queryKey: ['admin-app-version'] });
             setUpgradePhase('succeeded');
-            setUpgradeMessage(`已成功升级至 v${fresh.currentVersion}，即将自动刷新管理后台…`);
+            setUpgradeMessage(
+              versionChanged
+                ? `已成功升级至 v${fresh.currentVersion}，即将自动刷新管理后台…`
+                : `容器已重建恢复（当前 v${fresh.currentVersion}），即将自动刷新管理后台…`,
+            );
             window.setTimeout(() => {
               window.location.reload();
             }, 1600);
+            return;
+          }
+          if (fresh.upgradeState?.status === 'failed') {
+            stopUpgradeTimers();
+            setUpgradePhase('error');
+            setUpgradeMessage(
+              fresh.upgradeState.error ?? '升级执行器报告失败，请查看 Watchtower 容器日志。',
+            );
+            return;
+          }
+          if (fresh.upgradeState?.status === 'unchanged') {
+            stopUpgradeTimers();
+            setUpgradePhase('timeout');
+            setUpgradeMessage(
+              fresh.upgradeState.error ??
+                '升级执行器已完成镜像检查，但容器未发生重启（可能远端新镜像仍在构建推送中，请稍后重试）。',
+            );
             return;
           }
         } catch {
@@ -222,7 +264,7 @@ export function OverviewPanel({
 
         pollTimeoutRef.current = window.setTimeout(() => {
           void poll();
-        }, 3000);
+        }, 4000);
       };
 
       // 预留 4 秒给 Watchtower 拉取并开始切换容器
@@ -249,7 +291,7 @@ export function OverviewPanel({
       setUpgradePhase('restarting');
       setUpgradeMessage('升级指令已送达，正在拉取最新镜像并重建容器，页面将自动等待恢复…');
       void queryClient.invalidateQueries({ queryKey: ['admin-backups'] });
-      startUpgradePolling(res.currentVersion);
+      startUpgradePolling(res.currentVersion, res.bootId ?? versionQuery.data?.bootId);
     },
     onError: (err) => {
       stopUpgradeTimers();
@@ -925,7 +967,7 @@ export function OverviewPanel({
                 </div>
 
                 <div className="flex items-center justify-between border-t border-[var(--nm-border)]/70 pt-1.5 text-[11px] text-[var(--nm-text-3)] font-mono-num">
-                  <span>本地版本：v{versionQuery.data?.currentVersion ?? '0.2.0'}</span>
+                  <span>本地版本：v{versionQuery.data?.currentVersion ?? '0.2.1'}</span>
                   <span>
                     远端最新：
                     {versionQuery.data?.latestVersion
@@ -936,7 +978,19 @@ export function OverviewPanel({
                   </span>
                 </div>
 
-                {versionQuery.data?.hasUpdate ? (
+                {upgradePhase === 'restarting' ? (
+                  <div className="pt-1">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="w-full"
+                      onClick={() => setUpgradeDialogOpen(true)}
+                    >
+                      <Loader2 className="h-3.5 w-3.5 animate-spin stroke-[1.5]" />
+                      <span>后台升级中（已等待 {formatElapsed(upgradeElapsedSec)}）· 查看进度</span>
+                    </Button>
+                  </div>
+                ) : versionQuery.data?.hasUpdate ? (
                   <div className="pt-1">
                     <Button
                       variant={versionQuery.data.upgradeConfigured ? 'primary' : 'secondary'}
@@ -1061,7 +1115,7 @@ export function OverviewPanel({
       <Dialog
         open={upgradeDialogOpen}
         onOpenChange={(nextOpen) => {
-          if (!nextOpen && (upgradePhase === 'triggering' || upgradePhase === 'restarting')) {
+          if (!nextOpen && upgradePhase === 'triggering') {
             return;
           }
           setUpgradeDialogOpen(nextOpen);
@@ -1103,7 +1157,10 @@ export function OverviewPanel({
                       </code>{' '}
                       并优雅重启容器。
                     </li>
-                    <li>重启过程约需 15~60 秒，页面将自动等待恢复并刷新。</li>
+                    <li>
+                      镜像拉取与容器重建通常需要 1~5 分钟（视网络至 GHCR
+                      速度而定），页面将自动等待恢复并刷新。
+                    </li>
                   </ul>
                   <div className="flex items-center justify-end gap-2 pt-2">
                     <Button
@@ -1127,24 +1184,43 @@ export function OverviewPanel({
               ) : null}
 
               {upgradePhase === 'triggering' || upgradePhase === 'restarting' ? (
-                <div className="space-y-2.5 rounded-lg border border-[var(--nm-accent)]/35 bg-[var(--nm-accent-soft)]/50 p-3 text-[var(--nm-text)]">
-                  <div className="flex items-center gap-2 font-medium">
-                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--nm-accent-ink)]" />
-                    <span>
-                      {upgradePhase === 'triggering'
-                        ? '正在备份并下发升级指令...'
-                        : `正在拉取新镜像并重启容器（已等待 ${upgradeElapsedSec}s）`}
-                    </span>
+                <div className="space-y-2.5">
+                  <div className="space-y-2.5 rounded-lg border border-[var(--nm-accent)]/35 bg-[var(--nm-accent-soft)]/50 p-3 text-[var(--nm-text)]">
+                    <div className="flex items-center gap-2 font-medium">
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--nm-accent-ink)]" />
+                      <span>
+                        {upgradePhase === 'triggering'
+                          ? '正在备份并下发升级指令...'
+                          : `正在拉取新镜像并重启容器（已等待 ${formatElapsed(upgradeElapsedSec)}）`}
+                      </span>
+                    </div>
+                    {upgradeMessage ? (
+                      <p className="text-[11px] leading-relaxed text-[var(--nm-text-2)]">
+                        {upgradeMessage}
+                      </p>
+                    ) : null}
+                    {upgradePhase === 'restarting' ? (
+                      <p className="text-[11px] leading-relaxed text-[var(--nm-text-3)]">
+                        提示：拉取 GHCR 镜像一般需要 1~5
+                        分钟，可关闭弹窗在后台继续等待，升级完成后将自动刷新页面。
+                      </p>
+                    ) : null}
+                    {upgradeBackupName ? (
+                      <p className="text-[11px] text-[var(--nm-positive)] font-mono-num">
+                        已自动备份：{upgradeBackupName}
+                      </p>
+                    ) : null}
                   </div>
-                  {upgradeMessage ? (
-                    <p className="text-[11px] leading-relaxed text-[var(--nm-text-2)]">
-                      {upgradeMessage}
-                    </p>
-                  ) : null}
-                  {upgradeBackupName ? (
-                    <p className="text-[11px] text-[var(--nm-positive)] font-mono-num">
-                      已自动备份：{upgradeBackupName}
-                    </p>
+                  {upgradePhase === 'restarting' ? (
+                    <div className="flex justify-end">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setUpgradeDialogOpen(false)}
+                      >
+                        后台等待（关闭弹窗）
+                      </Button>
+                    </div>
                   ) : null}
                 </div>
               ) : null}

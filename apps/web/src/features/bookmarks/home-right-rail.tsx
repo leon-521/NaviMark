@@ -126,24 +126,29 @@ export function HomeRightRail({
           </div>
         </div>
 
-        {/* 2. 时间与天气卡片 */}
+        {/* 2. 时间与天气卡片（左右均衡双行对齐，窄侧栏与移动端均不换行错位） */}
         <div className="nm-panel rounded-2xl px-4 py-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-2.5">
             <div className="flex shrink-0 items-center gap-2.5">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--nm-border)] bg-[var(--nm-raised)] text-[var(--nm-accent-ink)]">
                 <Clock className="h-4 w-4 stroke-[1.5]" />
               </span>
               <div>
-                <div className="text-xl font-semibold leading-none tracking-tight text-[var(--nm-text)] font-mono-num">
+                <div className="text-[19px] font-semibold leading-none tracking-tight text-[var(--nm-text)] font-mono-num">
                   {nowClock.time}
                 </div>
-                <div className="mt-1 text-[11px] text-[var(--nm-text-3)]">{nowClock.date}</div>
+                <div className="mt-1.5 text-[11px] leading-none text-[var(--nm-text-3)]">
+                  {nowClock.date}
+                </div>
               </div>
             </div>
             {effectiveOwnerView ? (
-              <div className="min-w-0 max-w-full">
-                <WeatherWidget city={weatherCity} />
-              </div>
+              <>
+                <span aria-hidden="true" className="h-8 w-px shrink-0 bg-[var(--nm-border)]/80" />
+                <div className="min-w-0 flex-1">
+                  <WeatherWidget city={weatherCity} />
+                </div>
+              </>
             ) : null}
           </div>
         </div>

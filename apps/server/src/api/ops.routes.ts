@@ -925,7 +925,7 @@ function readLocalAppVersion(): string {
       // try next
     }
   }
-  return '0.2.0';
+  return '0.2.1';
 }
 
 function compareSemver(remote: string, local: string): number {
@@ -974,13 +974,53 @@ function readUpgradeWebhookConfig(): {
   }
 }
 
+const SERVER_BOOT_ID = crypto.randomUUID();
+
+type UpgradeJobStatus = 'idle' | 'running' | 'unchanged' | 'failed';
+
+interface UpgradeRuntimeState {
+  status: UpgradeJobStatus;
+  startedAt: string | null;
+  finishedAt: string | null;
+  error: string | null;
+}
+
 let upgradeLockUntil = 0;
+let upgradeRuntimeState: UpgradeRuntimeState = {
+  status: 'idle',
+  startedAt: null,
+  finishedAt: null,
+  error: null,
+};
 
 opsRoutes.get('/version', async (c) => {
   const forceRefresh = c.req.query('refresh') === '1' || c.req.query('refresh') === 'true';
+  const localOnly = c.req.query('localOnly') === '1' || c.req.query('localOnly') === 'true';
   const currentVersion = readLocalAppVersion();
   const upgradeConfigured = Boolean(readUpgradeWebhookConfig());
   const now = Date.now();
+
+  if (localOnly) {
+    const cachedLatest = versionCheckCache?.latestVersion ?? null;
+    const hasUpdate = Boolean(cachedLatest && compareSemver(cachedLatest, currentVersion) > 0);
+    return c.json({
+      ok: true,
+      data: {
+        projectName: PROJECT_NAME,
+        repoSlug: PROJECT_REPO_SLUG,
+        repoUrl: PROJECT_REPO_URL,
+        currentVersion,
+        latestVersion: cachedLatest,
+        hasUpdate,
+        releaseUrl: versionCheckCache?.releaseUrl ?? `${PROJECT_REPO_URL}/releases`,
+        checkedAt: versionCheckCache?.checkedAt ?? new Date(now).toISOString(),
+        checkError: versionCheckCache?.checkError ?? null,
+        upgradeConfigured,
+        bootId: SERVER_BOOT_ID,
+        upgradeState: upgradeRuntimeState,
+      },
+    });
+  }
 
   if (!forceRefresh && versionCheckCache && versionCheckCache.expiresAt > now) {
     const hasUpdate = Boolean(
@@ -1000,6 +1040,8 @@ opsRoutes.get('/version', async (c) => {
         checkedAt: versionCheckCache.checkedAt,
         checkError: versionCheckCache.checkError,
         upgradeConfigured,
+        bootId: SERVER_BOOT_ID,
+        upgradeState: upgradeRuntimeState,
       },
     });
   }
@@ -1085,6 +1127,8 @@ opsRoutes.get('/version', async (c) => {
       checkedAt,
       checkError,
       upgradeConfigured,
+      bootId: SERVER_BOOT_ID,
+      upgradeState: upgradeRuntimeState,
     },
   });
 });
@@ -1122,7 +1166,14 @@ opsRoutes.post('/upgrade', async (c) => {
     );
   }
 
-  upgradeLockUntil = now + 30_000;
+  upgradeLockUntil = now + 300_000;
+  const startedAtIso = new Date(now).toISOString();
+  upgradeRuntimeState = {
+    status: 'running',
+    startedAt: startedAtIso,
+    finishedAt: null,
+    error: null,
+  };
   const currentVersion = readLocalAppVersion();
 
   // 1. 升级前自动创建一次 SQLite 热备份快照，防止升级异常导致数据风险
@@ -1132,12 +1183,19 @@ opsRoutes.post('/upgrade', async (c) => {
       backup = await createSqliteBackupSnapshot();
     } catch (err) {
       upgradeLockUntil = 0;
+      const errMsg = `升级前自动备份失败，已中止升级：${err instanceof Error ? err.message : String(err)}`;
+      upgradeRuntimeState = {
+        status: 'failed',
+        startedAt: startedAtIso,
+        finishedAt: new Date().toISOString(),
+        error: errMsg,
+      };
       return c.json(
         {
           ok: false,
           error: {
             code: 'BACKUP_FAILED',
-            message: `升级前自动备份失败，已中止升级：${err instanceof Error ? err.message : String(err)}`,
+            message: errMsg,
           },
         },
         500,
@@ -1172,8 +1230,8 @@ opsRoutes.post('/upgrade', async (c) => {
     method: config.method,
     headers,
     body: payload,
-    headersTimeout: 120_000,
-    bodyTimeout: 120_000,
+    headersTimeout: 600_000,
+    bodyTimeout: 600_000,
   })
     .then(async (res) => {
       const text = await res.body.text().catch(() => '');
@@ -1192,12 +1250,19 @@ opsRoutes.post('/upgrade', async (c) => {
 
   if (outcome.kind === 'error') {
     upgradeLockUntil = 0;
+    const errMsg = `无法连接升级执行器：${outcome.message}`;
+    upgradeRuntimeState = {
+      status: 'failed',
+      startedAt: startedAtIso,
+      finishedAt: new Date().toISOString(),
+      error: errMsg,
+    };
     return c.json(
       {
         ok: false,
         error: {
           code: 'UPGRADE_WEBHOOK_FAILED',
-          message: `无法连接升级执行器：${outcome.message}`,
+          message: errMsg,
         },
       },
       502,
@@ -1207,21 +1272,68 @@ opsRoutes.post('/upgrade', async (c) => {
   if (outcome.kind === 'response' && outcome.statusCode >= 400) {
     upgradeLockUntil = 0;
     const hint = outcome.text.trim().slice(0, 160);
+    const errMsg = `升级执行器返回 HTTP ${outcome.statusCode}${hint ? `：${hint}` : '（请检查 UPGRADE_WEBHOOK_TOKEN 配置）'}`;
+    upgradeRuntimeState = {
+      status: 'failed',
+      startedAt: startedAtIso,
+      finishedAt: new Date().toISOString(),
+      error: errMsg,
+    };
     return c.json(
       {
         ok: false,
         error: {
           code: 'UPGRADE_WEBHOOK_REJECTED',
-          message: `升级执行器返回 HTTP ${outcome.statusCode}${hint ? `：${hint}` : '（请检查 UPGRADE_WEBHOOK_TOKEN 配置）'}`,
+          message: errMsg,
         },
       },
       502,
     );
   }
 
-  // 若处于后台拉取中，确保异步 Promise 被妥善消费而不触发未捕获异常
+  // 若处于后台拉取中，跟踪 Watchtower 最终响应以便在未触发重建或出错时立即反馈给前端并释放锁
   if (outcome.kind === 'pending') {
-    void webhookPromise.catch(() => {});
+    void webhookPromise
+      .then((res) => {
+        if (res.kind === 'error') {
+          upgradeLockUntil = 0;
+          upgradeRuntimeState = {
+            status: 'failed',
+            startedAt: startedAtIso,
+            finishedAt: new Date().toISOString(),
+            error: `升级执行器连接中断：${res.message}`,
+          };
+          return;
+        }
+        if (res.statusCode >= 400) {
+          upgradeLockUntil = 0;
+          const hint = res.text.trim().slice(0, 160);
+          upgradeRuntimeState = {
+            status: 'failed',
+            startedAt: startedAtIso,
+            finishedAt: new Date().toISOString(),
+            error: `升级执行器返回 HTTP ${res.statusCode}${hint ? `：${hint}` : ''}`,
+          };
+          return;
+        }
+        // Watchtower 在重建当前容器前会先停止旧进程；若 5 秒后仍存活说明本次未检测到可更新镜像
+        setTimeout(() => {
+          upgradeLockUntil = 0;
+          upgradeRuntimeState = {
+            status: 'unchanged',
+            startedAt: startedAtIso,
+            finishedAt: new Date().toISOString(),
+            error:
+              '升级执行器已完成镜像检查，但容器未发生重启（可能远端新镜像仍在构建推送中，或当前已是最新镜像）。',
+          };
+        }, 5000).unref();
+      })
+      .catch(() => {
+        upgradeLockUntil = 0;
+      });
+  } else {
+    // 自定义异步 Webhook 快速返回 2xx 时保留 30 秒防重入锁
+    upgradeLockUntil = Date.now() + 30_000;
   }
 
   return c.json(
@@ -1230,6 +1342,7 @@ opsRoutes.post('/upgrade', async (c) => {
       data: {
         status: outcome.kind === 'pending' ? 'upgrading' : 'triggered',
         currentVersion,
+        bootId: SERVER_BOOT_ID,
         backup,
       },
     },

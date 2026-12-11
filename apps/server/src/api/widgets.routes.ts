@@ -355,7 +355,10 @@ async function fetchFromOpenMeteo(
     if (!found) {
       throw new Error(`未找到城市：${city}`);
     }
-    loc = { name: found.name, lat: found.latitude, lon: found.longitude };
+    // 若用户输入的是中文城市名但 Open-Meteo 仅返回拼音名，保留原始中文显示名
+    const displayName =
+      /[\u4e00-\u9fff]/.test(city) && !/[\u4e00-\u9fff]/.test(found.name) ? city : found.name;
+    loc = { name: displayName, lat: found.latitude, lon: found.longitude };
   }
 
   const meteoRes = await request(

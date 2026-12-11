@@ -94,12 +94,34 @@ describe('@navimark/server — 管理后台一键升级接口集成测试', () =
     expect(okRes.status).toBe(202);
     const okBody = (await okRes.json()) as {
       ok: boolean;
-      data: { status: string; currentVersion: string };
+      data: { status: string; currentVersion: string; bootId?: string };
     };
     expect(okBody.ok).toBe(true);
     expect(okBody.data.status).toBe('triggered');
+    expect(typeof okBody.data.bootId).toBe('string');
+    expect(okBody.data.bootId?.length).toBeGreaterThan(8);
 
-    // 3. 短时间内重复点击应被 409 拦截
+    // 3. localOnly 版本接口应直接返回本地版本、bootId 与升级状态而不触发远端请求
+    const verRes = await app.request('/api/v1/ops/version?localOnly=1', {
+      method: 'GET',
+      headers: { cookie: sessionCookie },
+    });
+    expect(verRes.status).toBe(200);
+    const verBody = (await verRes.json()) as {
+      ok: boolean;
+      data: {
+        currentVersion: string;
+        bootId: string;
+        upgradeConfigured: boolean;
+        upgradeState: { status: string };
+      };
+    };
+    expect(verBody.ok).toBe(true);
+    expect(verBody.data.bootId).toBe(okBody.data.bootId);
+    expect(verBody.data.upgradeConfigured).toBe(true);
+    expect(verBody.data.upgradeState.status).toBe('running');
+
+    // 4. 短时间内重复点击应被 409 拦截
     const dupRes = await app.request('/api/v1/ops/upgrade', {
       method: 'POST',
       headers: { cookie: sessionCookie },
