@@ -5,16 +5,19 @@ import {
   type TagDTO,
   sanitizeHttpUrl,
 } from '@navimark/shared';
-import { Badge, Button } from '@navimark/ui';
+import { Badge, Button, Dialog, DialogContent } from '@navimark/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   AlertTriangle,
   Archive,
   ArrowRight,
+  ArrowUpCircle,
   Bot,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Database,
   ExternalLink,
   FolderTree,
@@ -35,7 +38,7 @@ import {
   Tags,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '../../../lib/api-client.js';
 import { BookmarkDrawer } from '../../bookmarks/bookmark-drawer.js';
 
@@ -65,6 +68,37 @@ interface BackupSnapshotItem {
   createdAt: string;
 }
 
+interface AppVersionInfo {
+  projectName: string;
+  repoSlug: string;
+  repoUrl: string;
+  currentVersion: string;
+  latestVersion: string | null;
+  hasUpdate: boolean;
+  releaseUrl: string | null;
+  checkedAt: string;
+  checkError: string | null;
+  upgradeConfigured: boolean;
+}
+
+interface UpgradeTriggerResponse {
+  status: 'triggered' | 'upgrading';
+  currentVersion: string;
+  backup: BackupSnapshotItem | null;
+}
+
+type UpgradePhase = 'idle' | 'triggering' | 'restarting' | 'succeeded' | 'timeout' | 'error';
+
+const AUTO_UPGRADE_SETUP_CMD = `# 1) 在 .env 中追加内网升级执行器配置（令牌请替换为随机字符串）
+UPGRADE_WEBHOOK_URL=http://watchtower:8080/v1/update
+UPGRADE_WEBHOOK_TOKEN=replace-with-strong-random-token
+
+# 2) 启动 NaviMark 与内网 Watchtower 升级执行器
+docker compose -f docker/docker-compose.yml --profile auto-upgrade up -d`;
+
+const MANUAL_UPGRADE_CMD =
+  'docker compose -f docker/docker-compose.yml pull navimark && docker compose -f docker/docker-compose.yml up -d navimark';
+
 type FeedTab = 'popular' | 'recent' | 'health';
 
 function formatBytes(bytes: number): string {
@@ -90,6 +124,27 @@ export function OverviewPanel({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [feedTab, setFeedTab] = useState<FeedTab>('popular');
   const [notice, setNotice] = useState<string | null>(null);
+  const [upgradeDialogOpen, setUpgradeDialogOpen] = useState(false);
+  const [upgradePhase, setUpgradePhase] = useState<UpgradePhase>('idle');
+  const [upgradeMessage, setUpgradeMessage] = useState<string | null>(null);
+  const [upgradeBackupName, setUpgradeBackupName] = useState<string | null>(null);
+  const [upgradeElapsedSec, setUpgradeElapsedSec] = useState(0);
+  const [copiedKey, setCopiedKey] = useState<'auto' | 'manual' | null>(null);
+  const pollTimeoutRef = useRef<number | null>(null);
+  const elapsedIntervalRef = useRef<number | null>(null);
+
+  const stopUpgradeTimers = useCallback(() => {
+    if (pollTimeoutRef.current !== null) {
+      window.clearTimeout(pollTimeoutRef.current);
+      pollTimeoutRef.current = null;
+    }
+    if (elapsedIntervalRef.current !== null) {
+      window.clearInterval(elapsedIntervalRef.current);
+      elapsedIntervalRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => stopUpgradeTimers(), [stopUpgradeTimers]);
 
   const bootstrapQuery = useQuery({
     queryKey: ['workspace-bootstrap'],
@@ -114,38 +169,114 @@ export function OverviewPanel({
 
   const versionQuery = useQuery({
     queryKey: ['admin-app-version'],
-    queryFn: () =>
-      apiRequest<{
-        projectName: string;
-        repoSlug: string;
-        repoUrl: string;
-        currentVersion: string;
-        latestVersion: string | null;
-        hasUpdate: boolean;
-        releaseUrl: string | null;
-        checkedAt: string;
-        checkError: string | null;
-      }>('/api/v1/ops/version'),
+    queryFn: () => apiRequest<AppVersionInfo>('/api/v1/ops/version'),
     staleTime: 10 * 60_000,
   });
 
   const checkVersionMutation = useMutation({
-    mutationFn: () =>
-      apiRequest<{
-        projectName: string;
-        repoSlug: string;
-        repoUrl: string;
-        currentVersion: string;
-        latestVersion: string | null;
-        hasUpdate: boolean;
-        releaseUrl: string | null;
-        checkedAt: string;
-        checkError: string | null;
-      }>('/api/v1/ops/version?refresh=1'),
+    mutationFn: () => apiRequest<AppVersionInfo>('/api/v1/ops/version?refresh=1'),
     onSuccess: (fresh) => {
       queryClient.setQueryData(['admin-app-version'], fresh);
     },
   });
+
+  const startUpgradePolling = useCallback(
+    (previousVersion: string) => {
+      stopUpgradeTimers();
+      const startedAt = Date.now();
+      let sawDisconnect = false;
+
+      setUpgradeElapsedSec(0);
+      elapsedIntervalRef.current = window.setInterval(() => {
+        setUpgradeElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+      }, 1000);
+
+      const poll = async () => {
+        const elapsed = Date.now() - startedAt;
+        if (elapsed >= 120_000) {
+          stopUpgradeTimers();
+          setUpgradePhase('timeout');
+          setUpgradeMessage(
+            '等待容器重启超时（已超过 120 秒）。新镜像可能仍在拉取中，请稍后手动刷新页面或查看 Watchtower 容器日志。',
+          );
+          return;
+        }
+
+        try {
+          const fresh = await apiRequest<AppVersionInfo>('/api/v1/ops/version?refresh=1');
+          const versionChanged = fresh.currentVersion !== previousVersion;
+          if (versionChanged || (sawDisconnect && !fresh.hasUpdate)) {
+            stopUpgradeTimers();
+            queryClient.setQueryData(['admin-app-version'], fresh);
+            setUpgradePhase('succeeded');
+            setUpgradeMessage(`已成功升级至 v${fresh.currentVersion}，即将自动刷新管理后台…`);
+            window.setTimeout(() => {
+              window.location.reload();
+            }, 1600);
+            return;
+          }
+        } catch {
+          // 容器重启切换期间接口短暂不可达属正常现象
+          sawDisconnect = true;
+        }
+
+        pollTimeoutRef.current = window.setTimeout(() => {
+          void poll();
+        }, 3000);
+      };
+
+      // 预留 4 秒给 Watchtower 拉取并开始切换容器
+      pollTimeoutRef.current = window.setTimeout(() => {
+        void poll();
+      }, 4000);
+    },
+    [queryClient, stopUpgradeTimers],
+  );
+
+  const triggerUpgradeMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<UpgradeTriggerResponse>('/api/v1/ops/upgrade', {
+        method: 'POST',
+      }),
+    onMutate: () => {
+      stopUpgradeTimers();
+      setUpgradePhase('triggering');
+      setUpgradeBackupName(null);
+      setUpgradeMessage('正在创建升级前 SQLite 热备份并通知内网升级执行器…');
+    },
+    onSuccess: (res) => {
+      setUpgradeBackupName(res.backup?.filename ?? null);
+      setUpgradePhase('restarting');
+      setUpgradeMessage('升级指令已送达，正在拉取最新镜像并重建容器，页面将自动等待恢复…');
+      void queryClient.invalidateQueries({ queryKey: ['admin-backups'] });
+      startUpgradePolling(res.currentVersion);
+    },
+    onError: (err) => {
+      stopUpgradeTimers();
+      setUpgradePhase('error');
+      setUpgradeMessage(err instanceof Error ? err.message : '触发在线升级失败');
+    },
+  });
+
+  const openUpgradeDialog = () => {
+    if (upgradePhase !== 'triggering' && upgradePhase !== 'restarting') {
+      setUpgradePhase('idle');
+      setUpgradeMessage(null);
+      setUpgradeBackupName(null);
+      setUpgradeElapsedSec(0);
+    }
+    setUpgradeDialogOpen(true);
+  };
+
+  const handleCopySnippet = async (key: 'auto' | 'manual', text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const triggerBackupMutation = useMutation({
     mutationFn: () =>
@@ -794,7 +925,7 @@ export function OverviewPanel({
                 </div>
 
                 <div className="flex items-center justify-between border-t border-[var(--nm-border)]/70 pt-1.5 text-[11px] text-[var(--nm-text-3)] font-mono-num">
-                  <span>本地版本：v{versionQuery.data?.currentVersion ?? '0.1.7'}</span>
+                  <span>本地版本：v{versionQuery.data?.currentVersion ?? '0.1.8'}</span>
                   <span>
                     远端最新：
                     {versionQuery.data?.latestVersion
@@ -804,6 +935,38 @@ export function OverviewPanel({
                         : '—'}
                   </span>
                 </div>
+
+                {versionQuery.data?.hasUpdate ? (
+                  <div className="pt-1">
+                    <Button
+                      variant={versionQuery.data.upgradeConfigured ? 'primary' : 'secondary'}
+                      size="sm"
+                      className="w-full"
+                      onClick={openUpgradeDialog}
+                    >
+                      <ArrowUpCircle className="h-3.5 w-3.5 stroke-[1.5]" />
+                      <span>
+                        {versionQuery.data.upgradeConfigured
+                          ? `立即升级至 v${versionQuery.data.latestVersion}`
+                          : `升级至 v${versionQuery.data.latestVersion}`}
+                      </span>
+                    </Button>
+                  </div>
+                ) : versionQuery.data ? (
+                  <div className="flex items-center justify-between pt-0.5 text-[11px] text-[var(--nm-text-3)]">
+                    <span>
+                      在线升级：
+                      {versionQuery.data.upgradeConfigured ? '已接入执行器' : '未接入执行器'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={openUpgradeDialog}
+                      className="cursor-pointer text-[var(--nm-accent-ink)] hover:underline"
+                    >
+                      {versionQuery.data.upgradeConfigured ? '手动拉取' : '配置一键升级'}
+                    </button>
+                  </div>
+                ) : null}
               </div>
 
               <div className="flex items-center justify-between rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)]/35 px-3 py-2">
@@ -893,6 +1056,217 @@ export function OverviewPanel({
         groups={orderedGroups}
         existingTags={tags}
       />
+
+      {/* 系统在线升级与配置指引弹窗 */}
+      <Dialog
+        open={upgradeDialogOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && (upgradePhase === 'triggering' || upgradePhase === 'restarting')) {
+            return;
+          }
+          setUpgradeDialogOpen(nextOpen);
+        }}
+      >
+        <DialogContent
+          title={
+            versionQuery.data?.upgradeConfigured ? '系统在线升级（Docker）' : '启用管理后台一键升级'
+          }
+          description={
+            versionQuery.data?.upgradeConfigured
+              ? '升级前将自动备份 SQLite 数据库，并通过内网执行器无缝拉取最新镜像重建容器'
+              : '当前容器尚未接入内网升级执行器，按下方步骤开启后即可在后台一键点击升级'
+          }
+        >
+          {versionQuery.data?.upgradeConfigured ? (
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center justify-between rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)]/50 px-3 py-2 font-mono-num">
+                <span className="text-[var(--nm-text-2)]">
+                  当前：v{versionQuery.data.currentVersion}
+                </span>
+                <ArrowRight className="h-3.5 w-3.5 text-[var(--nm-text-3)]" />
+                <span className="font-medium text-[var(--nm-accent-ink)]">
+                  目标：
+                  {versionQuery.data.latestVersion
+                    ? `v${versionQuery.data.latestVersion}`
+                    : 'latest'}
+                </span>
+              </div>
+
+              {upgradePhase === 'idle' ? (
+                <>
+                  <ul className="list-disc space-y-1 pl-4 leading-relaxed text-[var(--nm-text-2)]">
+                    <li>升级前自动生成一份 SQLite 数据库快照至持久化备份目录。</li>
+                    <li>
+                      通过内网 Watchtower 拉取{' '}
+                      <code className="rounded bg-[var(--nm-raised)] px-1 py-0.5 font-mono-num text-[11px]">
+                        ghcr.io/leon-521/navimark:latest
+                      </code>{' '}
+                      并优雅重启容器。
+                    </li>
+                    <li>重启过程约需 15~60 秒，页面将自动等待恢复并刷新。</li>
+                  </ul>
+                  <div className="flex items-center justify-end gap-2 pt-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setUpgradeDialogOpen(false)}
+                    >
+                      取消
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={triggerUpgradeMutation.isPending}
+                      onClick={() => triggerUpgradeMutation.mutate()}
+                    >
+                      <ArrowUpCircle className="h-3.5 w-3.5 stroke-[1.5]" />
+                      确认立即升级
+                    </Button>
+                  </div>
+                </>
+              ) : null}
+
+              {upgradePhase === 'triggering' || upgradePhase === 'restarting' ? (
+                <div className="space-y-2.5 rounded-lg border border-[var(--nm-accent)]/35 bg-[var(--nm-accent-soft)]/50 p-3 text-[var(--nm-text)]">
+                  <div className="flex items-center gap-2 font-medium">
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--nm-accent-ink)]" />
+                    <span>
+                      {upgradePhase === 'triggering'
+                        ? '正在备份并下发升级指令...'
+                        : `正在拉取新镜像并重启容器（已等待 ${upgradeElapsedSec}s）`}
+                    </span>
+                  </div>
+                  {upgradeMessage ? (
+                    <p className="text-[11px] leading-relaxed text-[var(--nm-text-2)]">
+                      {upgradeMessage}
+                    </p>
+                  ) : null}
+                  {upgradeBackupName ? (
+                    <p className="text-[11px] text-[var(--nm-positive)] font-mono-num">
+                      已自动备份：{upgradeBackupName}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {upgradePhase === 'succeeded' ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 rounded-lg border border-[var(--nm-positive)]/35 bg-[var(--nm-positive)]/10 p-3 text-[var(--nm-positive)]">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    <span>{upgradeMessage}</span>
+                  </div>
+                  <div className="flex justify-end">
+                    <Button variant="primary" size="sm" onClick={() => window.location.reload()}>
+                      立即刷新页面
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
+              {upgradePhase === 'timeout' || upgradePhase === 'error' ? (
+                <div className="space-y-2.5">
+                  <div className="rounded-lg border border-[var(--nm-negative)]/35 bg-[var(--nm-raised)] p-3 leading-relaxed text-[var(--nm-negative)]">
+                    {upgradeMessage}
+                  </div>
+                  {upgradeBackupName ? (
+                    <p className="text-[11px] text-[var(--nm-text-3)] font-mono-num">
+                      升级前备份已保存：{upgradeBackupName}
+                    </p>
+                  ) : null}
+                  <div className="flex items-center justify-end gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        checkVersionMutation.mutate();
+                        setUpgradePhase('idle');
+                      }}
+                    >
+                      重新检测版本
+                    </Button>
+                    <Button variant="primary" size="sm" onClick={() => setUpgradeDialogOpen(false)}>
+                      关闭
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <div className="space-y-3 text-xs text-[var(--nm-text-2)]">
+              <div className="space-y-1.5 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)]/45 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-[var(--nm-text)]">
+                    方式一：启用后台一键升级（推荐）
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopySnippet('auto', AUTO_UPGRADE_SETUP_CMD)}
+                    className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[var(--nm-accent-ink)] hover:underline"
+                  >
+                    {copiedKey === 'auto' ? (
+                      <>
+                        <Check className="h-3 w-3" />
+                        已复制
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        复制配置
+                      </>
+                    )}
+                  </button>
+                </div>
+                <pre className="overflow-x-auto rounded-md border border-[var(--nm-border)] bg-[var(--nm-surface)] p-2.5 font-mono-num text-[11px] leading-relaxed text-[var(--nm-text)]">
+                  {AUTO_UPGRADE_SETUP_CMD}
+                </pre>
+              </div>
+
+              <div className="space-y-1.5 rounded-lg border border-[var(--nm-border)] bg-[var(--nm-raised)]/45 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-[var(--nm-text)]">方式二：手动命令行升级</span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopySnippet('manual', MANUAL_UPGRADE_CMD)}
+                    className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[var(--nm-accent-ink)] hover:underline"
+                  >
+                    {copiedKey === 'manual' ? (
+                      <>
+                        <Check className="h-3 w-3" />
+                        已复制
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        复制命令
+                      </>
+                    )}
+                  </button>
+                </div>
+                <pre className="overflow-x-auto rounded-md border border-[var(--nm-border)] bg-[var(--nm-surface)] p-2.5 font-mono-num text-[11px] leading-relaxed text-[var(--nm-text)]">
+                  {MANUAL_UPGRADE_CMD}
+                </pre>
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <a
+                  href={
+                    versionQuery.data?.releaseUrl ?? 'https://github.com/leon-521/NaviMark/releases'
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[var(--nm-accent-ink)] hover:underline"
+                >
+                  查看 GitHub Release 日志
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+                <Button variant="primary" size="sm" onClick={() => setUpgradeDialogOpen(false)}>
+                  知道了
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

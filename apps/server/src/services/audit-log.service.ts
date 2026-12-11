@@ -160,6 +160,9 @@ function inferCategoryAndLabel(
   ) {
     return { category: 'settings', action: 'settings.update', label: '系统设置更新' };
   }
+  if (clean.startsWith('/ops/upgrade')) {
+    return { category: 'ops', action: 'ops.upgrade', label: '触发系统在线升级' };
+  }
   if (clean.startsWith('/ops/favicons')) {
     return { category: 'ops', action: 'ops.favicons_backfill', label: '批量补全网站图标' };
   }

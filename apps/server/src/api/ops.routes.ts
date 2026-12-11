@@ -10,6 +10,7 @@ import {
   PrivateGroupSchema,
   PublicSiteConfigSchema,
   SyncPushInputSchema,
+  isBlockedCloudMetadataHost,
   isSyncCircuitBreakerTripped,
   normalizeUrl,
 } from '@navimark/shared';
@@ -17,6 +18,7 @@ import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt } from 'drizzle-
 import { Hono } from 'hono';
 import { EnvHttpProxyAgent, request } from 'undici';
 import { z } from 'zod';
+import { env } from '../config/env.js';
 import { db, sqlite } from '../db/index.js';
 import { auditLogs, bookmarks, groups, syncCursors, systemSettings, tags } from '../db/schema.js';
 import { reloadHealthCheckSchedule } from '../jobs/scheduler.js';
@@ -32,6 +34,7 @@ import {
   validateTelemetryEndpointUrl,
 } from '../services/homelab-telemetry.service.js';
 import { fetchFaviconForUrl, fetchUrlMetadata } from '../services/metadata-fetcher.service.js';
+import { createSqliteBackupSnapshot } from './backups.routes.js';
 import { loadTagMapForBookmarks } from './bookmarks.routes.js';
 import {
   fetchBingDailyWallpaper,
@@ -916,7 +919,7 @@ function readLocalAppVersion(): string {
       // try next
     }
   }
-  return '0.1.7';
+  return '0.1.8';
 }
 
 function compareSemver(remote: string, local: string): number {
@@ -945,9 +948,32 @@ let versionCheckCache: {
   checkError: string | null;
 } | null = null;
 
+function readUpgradeWebhookConfig(): {
+  url: string;
+  token: string;
+  method: 'GET' | 'POST';
+} | null {
+  const rawUrl = (process.env.UPGRADE_WEBHOOK_URL ?? env.upgradeWebhookUrl ?? '').trim();
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return null;
+    if (isBlockedCloudMetadataHost(parsed.hostname)) return null;
+    const rawMethod = (process.env.UPGRADE_WEBHOOK_METHOD ?? 'POST').trim().toUpperCase();
+    const method: 'GET' | 'POST' = rawMethod === 'GET' ? 'GET' : 'POST';
+    const token = (process.env.UPGRADE_WEBHOOK_TOKEN ?? env.upgradeWebhookToken ?? '').trim();
+    return { url: parsed.toString(), token, method };
+  } catch {
+    return null;
+  }
+}
+
+let upgradeLockUntil = 0;
+
 opsRoutes.get('/version', async (c) => {
   const forceRefresh = c.req.query('refresh') === '1' || c.req.query('refresh') === 'true';
   const currentVersion = readLocalAppVersion();
+  const upgradeConfigured = Boolean(readUpgradeWebhookConfig());
   const now = Date.now();
 
   if (!forceRefresh && versionCheckCache && versionCheckCache.expiresAt > now) {
@@ -967,6 +993,7 @@ opsRoutes.get('/version', async (c) => {
         releaseUrl: versionCheckCache.releaseUrl,
         checkedAt: versionCheckCache.checkedAt,
         checkError: versionCheckCache.checkError,
+        upgradeConfigured,
       },
     });
   }
@@ -1040,6 +1067,155 @@ opsRoutes.get('/version', async (c) => {
       releaseUrl,
       checkedAt,
       checkError,
+      upgradeConfigured,
     },
   });
+});
+
+// ============================================================================
+// 9. 管理后台一键在线升级（先自动备份 SQLite，再调用内网 Watchtower / Webhook）
+// ============================================================================
+opsRoutes.post('/upgrade', async (c) => {
+  const config = readUpgradeWebhookConfig();
+  if (!config) {
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: 'UPGRADE_NOT_CONFIGURED',
+          message:
+            '未配置自动升级执行器（UPGRADE_WEBHOOK_URL），请在 docker-compose.yml 中启用 Watchtower 升级服务。',
+        },
+      },
+      400,
+    );
+  }
+
+  const now = Date.now();
+  if (now < upgradeLockUntil) {
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: 'UPGRADE_IN_PROGRESS',
+          message: '系统升级任务正在执行中，请稍候等待容器重建完成。',
+        },
+      },
+      409,
+    );
+  }
+
+  upgradeLockUntil = now + 30_000;
+  const currentVersion = readLocalAppVersion();
+
+  // 1. 升级前自动创建一次 SQLite 热备份快照，防止升级异常导致数据风险
+  let backup: { filename: string; sizeBytes: number; createdAt: string } | null = null;
+  if (env.nodeEnv !== 'test') {
+    try {
+      backup = await createSqliteBackupSnapshot();
+    } catch (err) {
+      upgradeLockUntil = 0;
+      return c.json(
+        {
+          ok: false,
+          error: {
+            code: 'BACKUP_FAILED',
+            message: `升级前自动备份失败，已中止升级：${err instanceof Error ? err.message : String(err)}`,
+          },
+        },
+        500,
+      );
+    }
+  }
+
+  // 2. 触发内网 Watchtower HTTP API 或自定义升级 Webhook
+  // 注意：Watchtower /v1/update 在拉取并重建当前容器前会保持连接打开，因此采用 2.5s 快速校验窗口：
+  // - 若 2.5s 内返回 4xx/5xx 或连接拒绝，立即把错误反馈给管理员；
+  // - 若 2.5s 内返回 2xx 或仍处于拉取镜像挂起状态，立即返回 202 让前端进入等待重启轮询。
+  const headers: Record<string, string> = {
+    'user-agent': `NaviMark/${currentVersion}`,
+  };
+  if (config.token) {
+    headers.authorization = `Bearer ${config.token}`;
+  }
+  const payload =
+    config.method === 'POST'
+      ? JSON.stringify({
+          event: 'navimark.upgrade',
+          currentVersion,
+          triggeredBy: c.get('user')?.username ?? 'admin',
+          triggeredAt: new Date().toISOString(),
+        })
+      : undefined;
+  if (payload) {
+    headers['content-type'] = 'application/json';
+  }
+
+  const webhookPromise = request(config.url, {
+    method: config.method,
+    headers,
+    body: payload,
+    headersTimeout: 120_000,
+    bodyTimeout: 120_000,
+  })
+    .then(async (res) => {
+      const text = await res.body.text().catch(() => '');
+      return { kind: 'response' as const, statusCode: res.statusCode, text };
+    })
+    .catch((err: unknown) => ({
+      kind: 'error' as const,
+      message: err instanceof Error ? err.message : String(err),
+    }));
+
+  const settleWindow = new Promise<{ kind: 'pending' }>((resolve) => {
+    setTimeout(() => resolve({ kind: 'pending' }), 2500);
+  });
+
+  const outcome = await Promise.race([webhookPromise, settleWindow]);
+
+  if (outcome.kind === 'error') {
+    upgradeLockUntil = 0;
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: 'UPGRADE_WEBHOOK_FAILED',
+          message: `无法连接升级执行器：${outcome.message}`,
+        },
+      },
+      502,
+    );
+  }
+
+  if (outcome.kind === 'response' && outcome.statusCode >= 400) {
+    upgradeLockUntil = 0;
+    const hint = outcome.text.trim().slice(0, 160);
+    return c.json(
+      {
+        ok: false,
+        error: {
+          code: 'UPGRADE_WEBHOOK_REJECTED',
+          message: `升级执行器返回 HTTP ${outcome.statusCode}${hint ? `：${hint}` : '（请检查 UPGRADE_WEBHOOK_TOKEN 配置）'}`,
+        },
+      },
+      502,
+    );
+  }
+
+  // 若处于后台拉取中，确保异步 Promise 被妥善消费而不触发未捕获异常
+  if (outcome.kind === 'pending') {
+    void webhookPromise.catch(() => {});
+  }
+
+  return c.json(
+    {
+      ok: true,
+      data: {
+        status: outcome.kind === 'pending' ? 'upgrading' : 'triggered',
+        currentVersion,
+        backup,
+      },
+    },
+    202,
+  );
 });

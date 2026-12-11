@@ -6,6 +6,7 @@ services:
     image: ghcr.io/leon-521/navimark:latest
     container_name: navimark
     restart: unless-stopped
+    stop_grace_period: 15s
     ports:
       - "3000:3000"
     volumes:
@@ -21,12 +22,36 @@ services:
       # 部署在 Nginx / Caddy / Traefik 等反向代理后时请设为 true
       - TRUST_PROXY=${TRUST_PROXY:-false}
       - TZ=Asia/Shanghai
+      # 可选：启用管理后台「一键升级」（需同时启动下方 auto-upgrade profile 的 watchtower 服务）
+      - UPGRADE_WEBHOOK_URL=${UPGRADE_WEBHOOK_URL:-}
+      - UPGRADE_WEBHOOK_TOKEN=${UPGRADE_WEBHOOK_TOKEN:-}
       # 可选：取消注释以下环境变量可跳过 Web 端 /setup 初始化向导实现静默部署
       # - INIT_ADMIN_USER=admin
       # - INIT_ADMIN_PASS=change-me-strong-password
       # - INIT_SITE_NAME=NaviMark
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/healthz"]
       interval: 30s
       timeout: 5s
       retries: 3
+
+  # 可选：管理后台「一键升级」内网执行器（仅按需响应后台点击、不暴露公网端口、仅接管 navimark 容器）
+  # 启用方式：在 .env 中设置 UPGRADE_WEBHOOK_URL=http://watchtower:8080/v1/update 与 UPGRADE_WEBHOOK_TOKEN=<强随机令牌>
+  # 然后执行：docker compose -f docker/docker-compose.yml --profile auto-upgrade up -d
+  watchtower:
+    profiles:
+      - auto-upgrade
+    image: nickfedor/watchtower:latest
+    container_name: navimark-watchtower
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - TZ=Asia/Shanghai
+      - WATCHTOWER_LABEL_ENABLE=true
+      - WATCHTOWER_CLEANUP=true
+      - WATCHTOWER_HTTP_API_UPDATE=true
+      - WATCHTOWER_HTTP_API_PERIODIC_POLLS=false
+      - WATCHTOWER_HTTP_API_TOKEN=${UPGRADE_WEBHOOK_TOKEN:?请在环境变量中设置 UPGRADE_WEBHOOK_TOKEN}

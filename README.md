@@ -177,6 +177,17 @@ docker compose -f docker/docker-compose.yml up -d --build
 - 首次启动会自动引导至 `/setup` 初始化向导，设置管理员账号、站点名称与访问模式即可开始使用。
 - 健康检查接口：`GET http://<你的服务器IP>:3000/api/healthz`
 
+5. **可选：开启管理后台「一键在线升级」**
+
+在 `.env` 中配置内网 Watchtower 升级令牌后，附带 `--profile auto-upgrade` 启动即可在管理后台「总览 → 系统状态」中直接点击 **「立即升级」**（自动先备份 SQLite 数据库，再拉取 `ghcr.io/leon-521/navimark:latest` 并无缝重启容器）：
+
+```bash
+# 在 .env 中追加：
+# UPGRADE_WEBHOOK_URL=http://watchtower:8080/v1/update
+# UPGRADE_WEBHOOK_TOKEN=请替换为随机强令牌
+docker compose -f docker/docker-compose.yml --profile auto-upgrade up -d
+```
+
 ---
 
 ### 方式二：源码本地开发与生产构建

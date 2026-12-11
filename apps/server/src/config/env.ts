@@ -21,6 +21,8 @@ export interface ServerEnv {
   initAdminUser?: string;
   initAdminPass?: string;
   initSiteName?: string;
+  upgradeWebhookUrl?: string;
+  upgradeWebhookToken?: string;
 }
 
 const KNOWN_PLACEHOLDER_SECRETS = new Set([
@@ -103,6 +105,8 @@ export function loadEnv(): ServerEnv {
     initAdminUser: process.env.INIT_ADMIN_USER,
     initAdminPass: process.env.INIT_ADMIN_PASS,
     initSiteName: process.env.INIT_SITE_NAME,
+    upgradeWebhookUrl: process.env.UPGRADE_WEBHOOK_URL?.trim() || undefined,
+    upgradeWebhookToken: process.env.UPGRADE_WEBHOOK_TOKEN?.trim() || undefined,
   };
 }
 
